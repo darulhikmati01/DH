@@ -1,0 +1,680 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Default deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isBootstrappedAdmin() {
+      return isSignedIn() &&
+             'email_verified' in request.auth.token &&
+             request.auth.token.email_verified == true &&
+             'email' in request.auth.token &&
+             request.auth.token.email == 'darulhikmati01@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() ||
+             (isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isTeacherOrAdmin() {
+      return isAdmin() ||
+             (
+               isSignedIn() &&
+               exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+               get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['TEACHER', 'ACADEMIC_MANAGER', 'DIRECTOR', 'ADMIN', 'SUPER_ADMIN']
+             );
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidAdminGrant(data) {
+      return data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+             data.email is string && data.email.size() >= 3 && data.email.size() <= 150 &&
+             data.grantedBy is string && data.grantedBy.size() >= 1 && data.grantedBy.size() <= 150;
+    }
+
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 100 &&
+             data.email is string && data.email.size() >= 3 && data.email.size() <= 150 &&
+             (!('phone' in data) || (data.phone is string && data.phone.size() <= 30)) &&
+             data.role is string && data.role in ['SUPER_ADMIN', 'DIRECTOR', 'ADMIN', 'MANAGER', 'ACADEMIC_MANAGER', 'ACCOUNTANT', 'REGISTRAR', 'TEACHER', 'PARENT', 'GUARDIAN', 'STUDENT'] &&
+             data.branchId is int && data.branchId >= 1 && data.branchId <= 100000 &&
+             (!('linkedStudentCodesCsv' in data) || (data.linkedStudentCodesCsv is string && data.linkedStudentCodesCsv.size() <= 500)) &&
+             (!('optionalExternalId' in data) || (data.optionalExternalId is string && data.optionalExternalId.size() <= 120)) &&
+             (!('schoolIdNo' in data) || (data.schoolIdNo is string && data.schoolIdNo.size() <= 40)) &&
+             (!('connectedFacebookId' in data) || (data.connectedFacebookId is string && data.connectedFacebookId.size() <= 120)) &&
+             (!('delegatedPermissionsCsv' in data) || (data.delegatedPermissionsCsv is string && data.delegatedPermissionsCsv.size() <= 600)) &&
+             data.canViewReports is bool &&
+             data.canEditRecords is bool &&
+             data.canApproveRecords is bool &&
+             data.canDeleteRecords is bool &&
+             data.activeStatus is bool &&
+             data.ownerApproved is bool;
+    }
+
+    function isValidPortalAccount(data) {
+      return data.schoolIdNo is string && data.schoolIdNo.size() >= 3 && data.schoolIdNo.size() <= 40 &&
+             data.schoolIdNo.matches('^[A-Z0-9_\\-]{3,40}$') &&
+             (!('optionalExternalId' in data) || (data.optionalExternalId is string && data.optionalExternalId.size() <= 40)) &&
+             data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 100 &&
+             data.email is string && data.email.size() <= 150 &&
+             (!('phone' in data) || (data.phone is string && data.phone.size() <= 30)) &&
+             data.role is string && data.role in ['DIRECTOR', 'ADMIN', 'MANAGER', 'ACADEMIC_MANAGER', 'ACCOUNTANT', 'REGISTRAR', 'TEACHER', 'PARENT', 'GUARDIAN', 'STUDENT'] &&
+             data.branchId is int && data.branchId >= 1 && data.branchId <= 100000 &&
+             (!('linkedStudentCodesCsv' in data) || (data.linkedStudentCodesCsv is string && data.linkedStudentCodesCsv.size() <= 500)) &&
+             (!('classOrDepartment' in data) || (data.classOrDepartment is string && data.classOrDepartment.size() <= 120)) &&
+             data.passwordHash is string && data.passwordHash.size() >= 20 && data.passwordHash.size() <= 128 &&
+             !(data.passwordHash in ['OWNER_REGISTERED', 'GOOGLE_AUTH', 'AWAITING_OWNER_CREDENTIALS']) &&
+             data.salt is string && data.salt.size() >= 12 && data.salt.size() <= 128 &&
+             !(data.salt in ['PENDING_RESET', 'GOOGLE_AUTH']) &&
+             data.boundUid is string && data.boundUid.size() <= 128 &&
+             data.boundDeviceId is string && data.boundDeviceId.size() <= 100 &&
+             data.connectedGoogleEmail is string && data.connectedGoogleEmail.size() <= 150 &&
+             (!('delegatedPermissionsCsv' in data) || (data.delegatedPermissionsCsv is string && data.delegatedPermissionsCsv.size() <= 600)) &&
+             data.canViewReports is bool &&
+             data.canEditRecords is bool &&
+             data.canApproveRecords is bool &&
+             data.canDeleteRecords is bool &&
+             data.activeStatus is bool &&
+             data.ownerApproved is bool;
+    }
+
+    function isValidDeviceChangeRequest(data) {
+      return data.requestId is string && data.requestId.size() >= 3 && data.requestId.size() <= 64 &&
+             data.requestedByUid is string && data.requestedByUid.size() >= 1 && data.requestedByUid.size() <= 128 &&
+             data.userSchoolId is string && data.userSchoolId.size() >= 1 && data.userSchoolId.size() <= 150 &&
+             data.userEmail is string && data.userEmail.size() <= 150 &&
+             data.userFullName is string && data.userFullName.size() >= 1 && data.userFullName.size() <= 120 &&
+             data.oldDeviceId is string && data.oldDeviceId.size() <= 128 &&
+             data.currentDeviceLabel is string && data.currentDeviceLabel.size() <= 100 &&
+             data.newDeviceId is string && data.newDeviceId.size() <= 128 &&
+             data.newDeviceLabel is string && data.newDeviceLabel.size() <= 100 &&
+             data.reason is string && data.reason.size() <= 300 &&
+             data.otpHash is string && data.otpHash.size() >= 16 && data.otpHash.size() <= 128 &&
+             data.otpSalt is string && data.otpSalt.size() >= 8 && data.otpSalt.size() <= 64 &&
+             data.otpExpiresAt is int && data.otpExpiresAt >= 0 &&
+             data.otpAttempts is int && data.otpAttempts >= 0 && data.otpAttempts <= 10 &&
+             data.resendAvailableAt is int && data.resendAvailableAt >= 0 &&
+             data.status in ['PENDING', 'APPROVED', 'VERIFIED', 'REJECTED', 'EXPIRED'] &&
+             data.createdAtMillis is int && data.createdAtMillis >= 0 &&
+             data.resolvedAtMillis is int && data.resolvedAtMillis >= 0 &&
+             data.resolvedBy is string && data.resolvedBy.size() <= 120;
+    }
+
+    function isValidCloudStudent(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.studentCode is string && data.studentCode.size() >= 3 && data.studentCode.size() <= 32 &&
+             data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120 &&
+             (!('gender' in data) || (data.gender is string && data.gender.size() <= 20)) &&
+             (!('parentName' in data) || (data.parentName is string && data.parentName.size() <= 120)) &&
+             (!('parentPhone' in data) || (data.parentPhone is string && data.parentPhone.size() <= 30)) &&
+             data.learningLevelName is string && data.learningLevelName.size() >= 1 && data.learningLevelName.size() <= 80 &&
+             (!('className' in data) || (data.className is string && data.className.size() <= 80)) &&
+             data.branchName is string && data.branchName.size() >= 1 && data.branchName.size() <= 120 &&
+             (!('admissionDate' in data) || (data.admissionDate is string && data.admissionDate.size() <= 30)) &&
+             data.status is string && data.status in ['ACTIVE', 'GRADUATED', 'TRANSFERRED', 'WITHDRAWN', 'SUSPENDED'] &&
+             data.arrearsBalanceNgn is int && data.arrearsBalanceNgn >= 0 && data.arrearsBalanceNgn <= 100000000;
+    }
+
+    function isValidCloudFeePayment(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.receiptNumber is string && data.receiptNumber.size() >= 3 && data.receiptNumber.size() <= 40 &&
+             data.studentCode is string && data.studentCode.size() >= 3 && data.studentCode.size() <= 32 &&
+             data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 120 &&
+             data.feeType is string && data.feeType in ['ADMISSION', 'MONTHLY', 'WALIMA_SAUKA', 'ANNUAL', 'KHATMUL', 'ARREARS'] &&
+             data.feePeriodKey is string && data.feePeriodKey.size() >= 1 && data.feePeriodKey.size() <= 80 &&
+             data.amountNgn is int && data.amountNgn >= 0 && data.amountNgn <= 100000000 &&
+             data.academicYear is string && data.academicYear.size() >= 1 && data.academicYear.size() <= 60 &&
+             data.paymentDateLabel is string && data.paymentDateLabel.size() >= 1 && data.paymentDateLabel.size() <= 40 &&
+             data.receivingOfficer is string && data.receivingOfficer.size() >= 1 && data.receivingOfficer.size() <= 120 &&
+             data.correctedFlag is bool &&
+             (!('correctionSummary' in data) || (data.correctionSummary is string && data.correctionSummary.size() <= 300));
+    }
+
+    function isValidCloudBackup(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.label is string && data.label.size() >= 1 && data.label.size() <= 160 &&
+             data.studentCount is int && data.studentCount >= 0 && data.studentCount <= 1000000 &&
+             data.paymentCount is int && data.paymentCount >= 0 && data.paymentCount <= 1000000 &&
+             data.totalCollectedNgn is int && data.totalCollectedNgn >= 0 && data.totalCollectedNgn <= 1000000000 &&
+             data.exportedBy is string && data.exportedBy.size() >= 1 && data.exportedBy.size() <= 120 &&
+             data.summaryText is string && data.summaryText.size() >= 1 && data.summaryText.size() <= 4000;
+    }
+
+    function isValidAppState(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.payloadJson is string && data.payloadJson.size() <= 700000 &&
+             data.portalSessionActive is bool &&
+             (!('lastRoute' in data) || (data.lastRoute is string && data.lastRoute.size() <= 120)) &&
+             data.version is int && data.version >= 1 && data.version <= 1000;
+    }
+
+    function isValidCommunityPost(data) {
+      return data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128 &&
+             data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 100 &&
+             data.authorRole is string && data.authorRole in ['SUPER_ADMIN', 'DIRECTOR', 'ADMIN', 'MANAGER', 'ACADEMIC_MANAGER', 'ACCOUNTANT', 'REGISTRAR', 'TEACHER', 'PARENT', 'GUARDIAN', 'STUDENT'] &&
+             data.classTag is string && data.classTag.size() >= 1 && data.classTag.size() <= 80 &&
+             data.postType is string && data.postType in ['POST', 'REEL', 'VIDEO', 'EVENT_HIGHLIGHT', 'LIVE_CLASS'] &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+             data.caption is string && data.caption.size() >= 1 && data.caption.size() <= 1500 &&
+             data.mediaType is string && data.mediaType in ['TEXT', 'IMAGE', 'VIDEO', 'LIVE_LINK'] &&
+             (!('eventDateLabel' in data) || (data.eventDateLabel is string && data.eventDateLabel.size() <= 60)) &&
+             data.visibility == 'SCHOOL' &&
+             data.likesCount is int && data.likesCount >= 0 && data.likesCount <= 1000000 &&
+             data.commentsCount is int && data.commentsCount >= 0 && data.commentsCount <= 1000000;
+    }
+
+    function isValidFollowRecord(data) {
+      return data.followerId is string && data.followerId.size() >= 1 && data.followerId.size() <= 128 &&
+             data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 120 &&
+             data.targetName is string && data.targetName.size() >= 1 && data.targetName.size() <= 120 &&
+             data.targetRole is string && data.targetRole.size() <= 40 &&
+             data.targetType is string && data.targetType in ['USER', 'CLASS'];
+    }
+
+    function isValidStudySubmission(data) {
+      return data.studentOwnerId is string && data.studentOwnerId.size() >= 1 && data.studentOwnerId.size() <= 128 &&
+             data.studentCode is string && data.studentCode.size() >= 3 && data.studentCode.size() <= 32 &&
+             data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 120 &&
+             data.className is string && data.className.size() >= 1 && data.className.size() <= 80 &&
+             data.studyCategory is string && data.studyCategory in ['QURAN_READING', 'HIFZ', 'MURAJAAH', 'ASSIGNMENT'] &&
+             data.surahOrTopic is string && data.surahOrTopic.size() >= 1 && data.surahOrTopic.size() <= 160 &&
+             data.studentNotes is string && data.studentNotes.size() <= 1500 &&
+             data.status is string && data.status in ['SUBMITTED', 'NEEDS_IMPROVEMENT', 'VERIFIED', 'EXCELLENT'] &&
+             data.gradeScore is int && data.gradeScore >= 0 && data.gradeScore <= 100 &&
+             data.teacherFeedback is string && data.teacherFeedback.size() <= 1500 &&
+             data.reviewedBy is string && data.reviewedBy.size() <= 100;
+    }
+
+    match /admins/{adminId} {
+      allow get: if isAdmin() && isValidId(adminId);
+      allow list: if isAdmin();
+      allow create: if isBootstrappedAdmin() &&
+                       isValidId(adminId) &&
+                       incoming().uid == adminId &&
+                       incoming().keys().hasAll(['uid', 'email', 'grantedBy', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['uid', 'email', 'grantedBy', 'createdAt', 'updatedAt']) &&
+                       isValidTimestamp(incoming().createdAt) &&
+                       isValidTimestamp(incoming().updatedAt) &&
+                       isValidAdminGrant(incoming());
+      allow update: if isBootstrappedAdmin() &&
+                       isValidId(adminId) &&
+                       isValidAdminGrant(incoming()) &&
+                       incoming().uid == existing().uid &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidTimestamp(incoming().updatedAt) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['email', 'grantedBy', 'updatedAt']);
+      allow delete: if isBootstrappedAdmin() && isValidId(adminId);
+    }
+
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isSignedIn() && (isAdmin() || existing().userId == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       incoming().userId == userId &&
+                       incoming().keys().hasAll([
+                         'userId', 'fullName', 'email', 'role', 'branchId',
+                         'canViewReports', 'canEditRecords', 'canApproveRecords', 'canDeleteRecords',
+                         'activeStatus', 'ownerApproved', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'fullName', 'email', 'phone', 'role', 'branchId', 'linkedStudentCodesCsv',
+                         'optionalExternalId', 'schoolIdNo', 'connectedFacebookId', 'delegatedPermissionsCsv',
+                         'canViewReports', 'canEditRecords', 'canApproveRecords',
+                         'canDeleteRecords', 'activeStatus', 'ownerApproved', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidTimestamp(incoming().createdAt) &&
+                       isValidTimestamp(incoming().updatedAt) &&
+                       isValidUserProfile(incoming()) &&
+                       (
+                         (isBootstrappedAdmin() && incoming().role != 'SUPER_ADMIN') ||
+                         (isBootstrappedAdmin() && userId == request.auth.uid && incoming().role == 'SUPER_ADMIN' && incoming().ownerApproved == true) ||
+                         (
+                           isOwner(userId) &&
+                           incoming().role in ['PARENT', 'STUDENT'] &&
+                           (!('delegatedPermissionsCsv' in incoming()) || incoming().delegatedPermissionsCsv == '') &&
+                           incoming().canViewReports == false &&
+                           incoming().canEditRecords == false &&
+                           incoming().canApproveRecords == false &&
+                           incoming().canDeleteRecords == false &&
+                           incoming().activeStatus == true &&
+                           incoming().ownerApproved == false
+                         )
+                       );
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().email == existing().email &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidTimestamp(incoming().updatedAt) &&
+                       (
+                         (
+                           isAdmin() &&
+                           (existing().role != 'SUPER_ADMIN' || isBootstrappedAdmin()) &&
+                           (incoming().role != 'SUPER_ADMIN' || (isBootstrappedAdmin() && userId == request.auth.uid)) &&
+                           (incoming().ownerApproved == existing().ownerApproved || isBootstrappedAdmin()) &&
+                           (!('delegatedPermissionsCsv' in incoming().diff(existing()).affectedKeys()) || isBootstrappedAdmin()) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'fullName', 'phone', 'role', 'branchId', 'linkedStudentCodesCsv',
+                             'optionalExternalId', 'schoolIdNo', 'connectedFacebookId', 'delegatedPermissionsCsv',
+                             'canViewReports', 'canEditRecords', 'canApproveRecords',
+                             'canDeleteRecords', 'activeStatus', 'ownerApproved', 'updatedAt'
+                           ])
+                         ) ||
+                         (
+                           isOwner(userId) &&
+                           incoming().role == existing().role &&
+                           incoming().fullName == existing().fullName &&
+                           incoming().branchId == existing().branchId &&
+                           incoming().canViewReports == existing().canViewReports &&
+                           incoming().canEditRecords == existing().canEditRecords &&
+                           incoming().canApproveRecords == existing().canApproveRecords &&
+                           incoming().canDeleteRecords == existing().canDeleteRecords &&
+                           incoming().activeStatus == existing().activeStatus &&
+                           incoming().ownerApproved == existing().ownerApproved &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'connectedFacebookId', 'updatedAt'
+                           ])
+                         )
+                       );
+
+      allow delete: if isSignedIn() && isValidId(userId) && existing().role != 'SUPER_ADMIN' && (isOwner(userId) || isBootstrappedAdmin() || isAdmin());
+
+      match /students/{studentDocId} {
+        allow get: if isOwner(userId) && isValidId(studentDocId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(studentDocId) &&
+                         incoming().userId == userId &&
+                         incoming().keys().hasAll([
+                           'userId', 'studentCode', 'fullName', 'learningLevelName',
+                           'branchName', 'status', 'arrearsBalanceNgn', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'studentCode', 'fullName', 'gender', 'parentName', 'parentPhone',
+                           'learningLevelName', 'className', 'branchName', 'admissionDate', 'status',
+                           'arrearsBalanceNgn', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         isValidCloudStudent(incoming());
+        allow update: if isOwner(userId) &&
+                         isValidId(studentDocId) &&
+                         isValidCloudStudent(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().studentCode == existing().studentCode &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         (existing().status != 'GRADUATED' || isAdmin()) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'fullName', 'gender', 'parentName', 'parentPhone',
+                           'learningLevelName', 'className', 'branchName', 'status',
+                           'arrearsBalanceNgn', 'updatedAt'
+                         ]);
+        allow delete: if isOwner(userId) && isValidId(studentDocId);
+      }
+
+      match /fee_payments/{paymentDocId} {
+        allow get: if isOwner(userId) && isValidId(paymentDocId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(paymentDocId) &&
+                         incoming().userId == userId &&
+                         incoming().keys().hasAll([
+                           'userId', 'receiptNumber', 'studentCode', 'studentName',
+                           'feeType', 'feePeriodKey', 'amountNgn', 'academicYear',
+                           'paymentDateLabel', 'receivingOfficer', 'correctedFlag',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'receiptNumber', 'studentCode', 'studentName',
+                           'feeType', 'feePeriodKey', 'amountNgn', 'academicYear',
+                           'paymentDateLabel', 'receivingOfficer', 'correctedFlag',
+                           'correctionSummary', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         isValidCloudFeePayment(incoming());
+        allow update: if isOwner(userId) &&
+                         isValidId(paymentDocId) &&
+                         isValidCloudFeePayment(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().receiptNumber == existing().receiptNumber &&
+                         incoming().studentCode == existing().studentCode &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         (!existing().correctedFlag || isAdmin()) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'amountNgn', 'correctedFlag', 'correctionSummary', 'updatedAt'
+                         ]);
+        allow delete: if isOwner(userId) && isValidId(paymentDocId);
+      }
+
+      match /cloud_backups/{backupId} {
+        allow get: if isOwner(userId) && isValidId(backupId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(backupId) &&
+                         incoming().userId == userId &&
+                         incoming().keys().hasAll([
+                           'userId', 'label', 'studentCount', 'paymentCount',
+                           'totalCollectedNgn', 'exportedBy', 'summaryText',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'label', 'studentCount', 'paymentCount',
+                           'totalCollectedNgn', 'exportedBy', 'summaryText',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         isValidCloudBackup(incoming());
+        allow update: if isOwner(userId) &&
+                         isValidId(backupId) &&
+                         isValidCloudBackup(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'label', 'studentCount', 'paymentCount', 'totalCollectedNgn',
+                           'summaryText', 'updatedAt'
+                         ]);
+        allow delete: if isOwner(userId) && isValidId(backupId);
+      }
+
+      match /app_state/{stateId} {
+        allow get: if isOwner(userId) && isValidId(stateId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(stateId) &&
+                         incoming().userId == userId &&
+                         incoming().keys().hasAll([
+                           'userId', 'payloadJson', 'portalSessionActive', 'version', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'payloadJson', 'portalSessionActive', 'lastRoute', 'version', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         isValidAppState(incoming());
+        allow update: if isOwner(userId) &&
+                         isValidId(stateId) &&
+                         isValidAppState(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'payloadJson', 'portalSessionActive', 'lastRoute', 'version', 'updatedAt'
+                         ]);
+        allow delete: if isOwner(userId) && isValidId(stateId);
+      }
+    }
+
+    match /school_config/{configId} {
+      allow get: if isSignedIn() && isValidId(configId);
+      allow list: if false;
+      allow create, update, delete: if isAdmin() && isValidId(configId);
+    }
+
+    match /portal_accounts/{schoolIdKey} {
+      allow list: if false;
+      allow get: if isSignedIn() &&
+                    isValidId(schoolIdKey) &&
+                    (
+                      isAdmin() ||
+                      (
+                        existing().role != 'SUPER_ADMIN' &&
+                        (
+                          existing().boundUid == request.auth.uid ||
+                          (
+                            existing().boundUid == '' &&
+                            (
+                              existing().connectedGoogleEmail == '' ||
+                              ('email' in request.auth.token &&
+                               request.auth.token.email is string &&
+                               request.auth.token.email_verified == true &&
+                               existing().connectedGoogleEmail.lower() == request.auth.token.email.lower())
+                            )
+                          )
+                        )
+                      )
+                    );
+      allow create: if isAdmin() &&
+                       isValidId(schoolIdKey) &&
+                       incoming().schoolIdNo == schoolIdKey &&
+                       incoming().keys().hasAll([
+                         'schoolIdNo', 'fullName', 'email', 'role', 'branchId',
+                         'passwordHash', 'salt', 'boundUid', 'boundDeviceId', 'connectedGoogleEmail',
+                         'canViewReports', 'canEditRecords', 'canApproveRecords', 'canDeleteRecords',
+                         'activeStatus', 'ownerApproved', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'schoolIdNo', 'optionalExternalId', 'fullName', 'email', 'phone', 'role', 'branchId',
+                         'linkedStudentCodesCsv', 'classOrDepartment', 'passwordHash', 'salt',
+                         'boundUid', 'boundDeviceId', 'connectedGoogleEmail', 'delegatedPermissionsCsv',
+                         'canViewReports', 'canEditRecords', 'canApproveRecords', 'canDeleteRecords',
+                         'activeStatus', 'ownerApproved', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidTimestamp(incoming().createdAt) &&
+                       isValidTimestamp(incoming().updatedAt) &&
+                       isValidPortalAccount(incoming());
+      allow update: if isSignedIn() &&
+                       isValidId(schoolIdKey) &&
+                       isValidPortalAccount(incoming()) &&
+                       incoming().schoolIdNo == existing().schoolIdNo &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidTimestamp(incoming().updatedAt) &&
+                       (
+                         (
+                           isAdmin() &&
+                           existing().role != 'SUPER_ADMIN' &&
+                           incoming().role != 'SUPER_ADMIN' &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'fullName', 'email', 'phone', 'role', 'branchId', 'linkedStudentCodesCsv',
+                             'optionalExternalId', 'classOrDepartment', 'passwordHash', 'salt',
+                             'boundUid', 'boundDeviceId', 'connectedGoogleEmail', 'delegatedPermissionsCsv',
+                             'canViewReports', 'canEditRecords', 'canApproveRecords', 'canDeleteRecords',
+                             'activeStatus', 'ownerApproved', 'updatedAt'
+                           ])
+                         ) ||
+                         (
+                           existing().activeStatus == true &&
+                           existing().ownerApproved == true &&
+                           existing().boundUid == '' &&
+                           incoming().boundUid == request.auth.uid &&
+                           (
+                             (
+                               existing().connectedGoogleEmail == '' &&
+                               (
+                                 incoming().connectedGoogleEmail == '' ||
+                                 ('email' in request.auth.token &&
+                                  request.auth.token.email is string &&
+                                  request.auth.token.email_verified == true &&
+                                  incoming().connectedGoogleEmail.lower() == request.auth.token.email.lower())
+                               )
+                             ) ||
+                             (
+                               existing().connectedGoogleEmail != '' &&
+                               'email' in request.auth.token &&
+                               request.auth.token.email is string &&
+                               request.auth.token.email_verified == true &&
+                               existing().connectedGoogleEmail.lower() == request.auth.token.email.lower() &&
+                               incoming().connectedGoogleEmail.lower() == existing().connectedGoogleEmail.lower()
+                             )
+                           ) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'boundUid', 'boundDeviceId', 'connectedGoogleEmail', 'updatedAt'
+                           ])
+                         )
+                       );
+      allow delete: if isAdmin() && isValidId(schoolIdKey) && existing().role != 'SUPER_ADMIN';
+    }
+
+    match /community_posts/{postId} {
+      allow get: if isSignedIn() && isValidId(postId);
+      allow list: if isSignedIn() && existing().visibility == 'SCHOOL';
+      allow create: if isSignedIn() &&
+                       isValidId(postId) &&
+                       incoming().authorId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'authorId', 'authorName', 'authorRole', 'classTag', 'postType',
+                         'title', 'caption', 'mediaType', 'visibility',
+                         'likesCount', 'commentsCount', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'authorId', 'authorName', 'authorRole', 'classTag', 'postType',
+                         'title', 'caption', 'mediaType', 'eventDateLabel', 'visibility',
+                         'likesCount', 'commentsCount', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidTimestamp(incoming().createdAt) &&
+                       isValidTimestamp(incoming().updatedAt) &&
+                       isValidCommunityPost(incoming());
+      allow update: if isSignedIn() &&
+                       isValidId(postId) &&
+                       isValidCommunityPost(incoming()) &&
+                       incoming().authorId == existing().authorId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidTimestamp(incoming().updatedAt) &&
+                       (
+                         (
+                           (existing().authorId == request.auth.uid || isAdmin()) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'title', 'caption', 'classTag', 'postType', 'mediaType', 'eventDateLabel',
+                             'likesCount', 'commentsCount', 'updatedAt'
+                           ])
+                         ) ||
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'likesCount', 'commentsCount', 'updatedAt'
+                         ])
+                       );
+      allow delete: if isSignedIn() && isValidId(postId) && (existing().authorId == request.auth.uid || isAdmin());
+    }
+
+    match /follows/{followId} {
+      allow get: if isSignedIn() && isValidId(followId) && existing().followerId == request.auth.uid;
+      allow list: if isSignedIn() && existing().followerId == request.auth.uid;
+      allow create: if isSignedIn() &&
+                       isValidId(followId) &&
+                       incoming().followerId == request.auth.uid &&
+                       incoming().keys().hasAll(['followerId', 'targetId', 'targetName', 'targetRole', 'targetType', 'createdAt']) &&
+                       incoming().keys().hasOnly(['followerId', 'targetId', 'targetName', 'targetRole', 'targetType', 'createdAt']) &&
+                       isValidTimestamp(incoming().createdAt) &&
+                       isValidFollowRecord(incoming());
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(followId) && existing().followerId == request.auth.uid;
+    }
+
+    match /study_submissions/{submissionId} {
+      allow get: if isSignedIn() && isValidId(submissionId) && (existing().studentOwnerId == request.auth.uid || isTeacherOrAdmin());
+      allow list: if isSignedIn() && (existing().studentOwnerId == request.auth.uid || isTeacherOrAdmin());
+      allow create: if isSignedIn() &&
+                       isValidId(submissionId) &&
+                       incoming().studentOwnerId == request.auth.uid &&
+                       incoming().status == 'SUBMITTED' &&
+                       incoming().gradeScore == 0 &&
+                       incoming().teacherFeedback == '' &&
+                       incoming().reviewedBy == '' &&
+                       incoming().keys().hasAll([
+                         'studentOwnerId', 'studentCode', 'studentName', 'className',
+                         'studyCategory', 'surahOrTopic', 'studentNotes',
+                         'status', 'gradeScore', 'teacherFeedback', 'reviewedBy',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'studentOwnerId', 'studentCode', 'studentName', 'className',
+                         'studyCategory', 'surahOrTopic', 'studentNotes',
+                         'status', 'gradeScore', 'teacherFeedback', 'reviewedBy',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidTimestamp(incoming().createdAt) &&
+                       isValidTimestamp(incoming().updatedAt) &&
+                       isValidStudySubmission(incoming());
+      allow update: if isSignedIn() &&
+                       isValidId(submissionId) &&
+                       isValidStudySubmission(incoming()) &&
+                       incoming().studentOwnerId == existing().studentOwnerId &&
+                       incoming().studentCode == existing().studentCode &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidTimestamp(incoming().updatedAt) &&
+                       (
+                         (
+                           isTeacherOrAdmin() &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'status', 'gradeScore', 'teacherFeedback', 'reviewedBy', 'updatedAt'
+                           ])
+                         ) ||
+                         (
+                           existing().studentOwnerId == request.auth.uid &&
+                           existing().status in ['SUBMITTED', 'NEEDS_IMPROVEMENT'] &&
+                           incoming().status == 'SUBMITTED' &&
+                           incoming().gradeScore == existing().gradeScore &&
+                           incoming().teacherFeedback == existing().teacherFeedback &&
+                           incoming().reviewedBy == existing().reviewedBy &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'surahOrTopic', 'studentNotes', 'status', 'updatedAt'
+                           ])
+                         )
+                       );
+      allow delete: if isAdmin() && isValidId(submissionId);
+    }
+
+    match /device_change_requests/{requestId} {
+      allow get: if isAdmin() || (isSignedIn() && isValidId(requestId) && existing().requestedByUid == request.auth.uid);
+      allow list: if isAdmin() || (isSignedIn() && existing().requestedByUid == request.auth.uid);
+      allow create: if isSignedIn() &&
+                       isValidId(requestId) &&
+                       incoming().requestId == requestId &&
+                       incoming().requestedByUid == request.auth.uid &&
+                       incoming().status == 'PENDING' &&
+                       incoming().resolvedBy == '' &&
+                       incoming().resolvedAtMillis == 0 &&
+                       incoming().otpAttempts == 0 &&
+                       isValidTimestamp(incoming().createdAt) &&
+                       isValidTimestamp(incoming().updatedAt) &&
+                       isValidDeviceChangeRequest(incoming());
+      allow update: if isAdmin() &&
+                       isValidId(requestId) &&
+                       isValidDeviceChangeRequest(incoming()) &&
+                       incoming().requestId == existing().requestId &&
+                       incoming().requestedByUid == existing().requestedByUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidTimestamp(incoming().updatedAt) &&
+                       incoming().status in ['APPROVED', 'REJECTED', 'VERIFIED', 'EXPIRED'] &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'status', 'resolvedBy', 'resolvedAtMillis', 'otpAttempts', 'updatedAt'
+                       ]);
+      allow delete: if isAdmin() && isValidId(requestId);
+    }
+  }
+}

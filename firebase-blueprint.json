@@ -1,0 +1,466 @@
+{
+  "entities": {
+    "AdminGrant": {
+      "title": "AdminGrant",
+      "description": "Explicit administrator privilege marker document keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the granted administrator."
+        },
+        "email": {
+          "type": "string",
+          "description": "Verified email address of the administrator."
+        },
+        "grantedBy": {
+          "type": "string",
+          "description": "UID or email of the Super Administrator who granted access."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["uid", "email", "grantedBy", "createdAt", "updatedAt"]
+    },
+    "CloudUserProfile": {
+      "title": "CloudUserProfile",
+      "description": "Authenticated user profile and school RBAC permissions synced for DARUL HIKAM01.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID owning this profile."
+        },
+        "fullName": {
+          "type": "string",
+          "description": "Display or full name of the user."
+        },
+        "email": {
+          "type": "string",
+          "description": "Verified Google account email."
+        },
+        "phone": {
+          "type": "string",
+          "description": "Optional phone number."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["SUPER_ADMIN", "ADMIN", "TEACHER", "STUDENT", "PARENT"],
+          "description": "Assigned school RBAC role."
+        },
+        "branchId": {
+          "type": "integer",
+          "description": "Primary school branch identifier."
+        },
+        "linkedStudentCodesCsv": {
+          "type": "string",
+          "description": "Comma-separated permanent student codes (e.g. DH-000001) linked to parent or student accounts."
+        },
+        "optionalExternalId": {
+          "type": "string",
+          "description": "Optional Facebook ID, Staff ID, Teacher ID, or Student/Parent reference ID."
+        },
+        "schoolIdNo": {
+          "type": "string",
+          "description": "Official Owner-issued School ID No (e.g. OWNER-01, DH-STD-2026-001, DH-TCH-2026-001)."
+        },
+        "connectedFacebookId": {
+          "type": "string",
+          "description": "Optional Facebook ID linked by a registered user after Owner registration."
+        },
+        "delegatedPermissionsCsv": {
+          "type": "string",
+          "description": "Comma-separated granular DelegatedPermission keys exclusively granted by the School Owner."
+        },
+        "canViewReports": {
+          "type": "boolean"
+        },
+        "canEditRecords": {
+          "type": "boolean"
+        },
+        "canApproveRecords": {
+          "type": "boolean"
+        },
+        "canDeleteRecords": {
+          "type": "boolean"
+        },
+        "activeStatus": {
+          "type": "boolean",
+          "description": "Whether the account is active."
+        },
+        "ownerApproved": {
+          "type": "boolean",
+          "description": "Whether the account has been approved by the single School Owner."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "fullName",
+        "email",
+        "role",
+        "branchId",
+        "canViewReports",
+        "canEditRecords",
+        "canApproveRecords",
+        "canDeleteRecords",
+        "activeStatus",
+        "ownerApproved",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CloudStudentRecord": {
+      "title": "CloudStudentRecord",
+      "description": "Cloud-synced student enrollment and progression record scoped under the authenticated user's workspace.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "studentCode": {
+          "type": "string",
+          "description": "Permanent DARUL HIKAM01 student ID (e.g. DH-000001)."
+        },
+        "fullName": {
+          "type": "string"
+        },
+        "gender": {
+          "type": "string"
+        },
+        "parentName": {
+          "type": "string"
+        },
+        "parentPhone": {
+          "type": "string"
+        },
+        "learningLevelName": {
+          "type": "string"
+        },
+        "className": {
+          "type": "string"
+        },
+        "branchName": {
+          "type": "string"
+        },
+        "admissionDate": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["ACTIVE", "GRADUATED", "TRANSFERRED", "SUSPENDED"]
+        },
+        "arrearsBalanceNgn": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "studentCode",
+        "fullName",
+        "learningLevelName",
+        "branchName",
+        "status",
+        "arrearsBalanceNgn",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CloudFeePayment": {
+      "title": "CloudFeePayment",
+      "description": "Cloud-synced 5-tier NGN fee receipt scoped under the authenticated user's workspace.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string"
+        },
+        "receiptNumber": {
+          "type": "string"
+        },
+        "studentCode": {
+          "type": "string"
+        },
+        "studentName": {
+          "type": "string"
+        },
+        "feeType": {
+          "type": "string",
+          "enum": ["ADMISSION", "MONTHLY", "WALIMA_SAUKA", "ANNUAL", "KHATMUL", "ARREARS"]
+        },
+        "feePeriodKey": {
+          "type": "string"
+        },
+        "amountNgn": {
+          "type": "integer"
+        },
+        "academicYear": {
+          "type": "string"
+        },
+        "paymentDateLabel": {
+          "type": "string"
+        },
+        "receivingOfficer": {
+          "type": "string"
+        },
+        "correctedFlag": {
+          "type": "boolean"
+        },
+        "correctionSummary": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "receiptNumber",
+        "studentCode",
+        "studentName",
+        "feeType",
+        "feePeriodKey",
+        "amountNgn",
+        "academicYear",
+        "paymentDateLabel",
+        "receivingOfficer",
+        "correctedFlag",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CloudBackupSnapshot": {
+      "title": "CloudBackupSnapshot",
+      "description": "Cloud backup summary snapshot created by an authenticated user.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "studentCount": {
+          "type": "integer"
+        },
+        "paymentCount": {
+          "type": "integer"
+        },
+        "totalCollectedNgn": {
+          "type": "integer"
+        },
+        "exportedBy": {
+          "type": "string"
+        },
+        "summaryText": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "label",
+        "studentCount",
+        "paymentCount",
+        "totalCollectedNgn",
+        "exportedBy",
+        "summaryText",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SchoolConfig": {
+      "title": "SchoolConfig",
+      "description": "Read-only official school configuration editable only by verified administrators.",
+      "type": "object",
+      "properties": {
+        "schoolName": { "type": "string" },
+        "academicYear": { "type": "string" },
+        "admissionFeeNgn": { "type": "integer" },
+        "monthlyFeeNgn": { "type": "integer" },
+        "walimaSaukaFeeNgn": { "type": "integer" },
+        "annualFeeNgn": { "type": "integer" },
+        "khatmulFeeNgn": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["schoolName", "academicYear", "updatedAt"]
+    },
+    "CloudCommunityPost": {
+      "title": "CloudCommunityPost",
+      "description": "Student/teacher campus social feed post, reel, video, or event highlight.",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "authorRole": { "type": "string" },
+        "classTag": { "type": "string" },
+        "postType": { "type": "string", "enum": ["POST", "REEL", "VIDEO", "EVENT_HIGHLIGHT"] },
+        "title": { "type": "string" },
+        "caption": { "type": "string" },
+        "mediaType": { "type": "string" },
+        "eventDateLabel": { "type": "string" },
+        "visibility": { "type": "string", "enum": ["SCHOOL"] },
+        "likesCount": { "type": "integer" },
+        "commentsCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorId", "authorName", "postType", "title", "caption", "visibility", "likesCount", "commentsCount", "createdAt", "updatedAt"]
+    },
+    "CloudFollowRecord": {
+      "title": "CloudFollowRecord",
+      "description": "User follow relationship targeting classmates, teachers, or classes.",
+      "type": "object",
+      "properties": {
+        "followerId": { "type": "string" },
+        "targetId": { "type": "string" },
+        "targetName": { "type": "string" },
+        "targetRole": { "type": "string" },
+        "targetType": { "type": "string", "enum": ["USER", "CLASS"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["followerId", "targetId", "targetName", "targetType", "createdAt"]
+    },
+    "CloudStudySubmission": {
+      "title": "CloudStudySubmission",
+      "description": "Student recitation/study submission reviewed and improved by teachers.",
+      "type": "object",
+      "properties": {
+        "studentOwnerId": { "type": "string" },
+        "studentCode": { "type": "string" },
+        "studentName": { "type": "string" },
+        "className": { "type": "string" },
+        "studyCategory": { "type": "string" },
+        "surahOrTopic": { "type": "string" },
+        "studentNotes": { "type": "string" },
+        "status": { "type": "string", "enum": ["SUBMITTED", "NEEDS_IMPROVEMENT", "VERIFIED", "EXCELLENT"] },
+        "gradeScore": { "type": "integer" },
+        "teacherFeedback": { "type": "string" },
+        "reviewedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["studentOwnerId", "studentCode", "studentName", "className", "surahOrTopic", "status", "gradeScore", "createdAt", "updatedAt"]
+    },
+    "CloudAppState": {
+      "title": "CloudAppState",
+      "description": "Continuously synced full school workspace state, session flag, and last visited route for seamless update continuity.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "payloadJson": { "type": "string" },
+        "portalSessionActive": { "type": "boolean" },
+        "lastRoute": { "type": "string" },
+        "version": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "payloadJson", "portalSessionActive", "version", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{adminId}": {
+      "schema": {
+        "$ref": "#/entities/AdminGrant"
+      },
+      "description": "Explicit administrator privilege markers."
+    },
+    "/school_config/{configId}": {
+      "schema": {
+        "$ref": "#/entities/SchoolConfig"
+      },
+      "description": "Read-only official school policy and app configuration."
+    },
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/CloudUserProfile"
+      },
+      "description": "Authenticated user profile and school RBAC permissions."
+    },
+    "/users/{userId}/students/{studentDocId}": {
+      "schema": {
+        "$ref": "#/entities/CloudStudentRecord"
+      },
+      "description": "User-scoped cloud-synced student enrollment records."
+    },
+    "/users/{userId}/fee_payments/{paymentDocId}": {
+      "schema": {
+        "$ref": "#/entities/CloudFeePayment"
+      },
+      "description": "User-scoped cloud-synced school fee payment receipts."
+    },
+    "/users/{userId}/cloud_backups/{backupId}": {
+      "schema": {
+        "$ref": "#/entities/CloudBackupSnapshot"
+      },
+      "description": "User-scoped cloud backup summary snapshots."
+    },
+    "/users/{userId}/app_state/{stateId}": {
+      "schema": {
+        "$ref": "#/entities/CloudAppState"
+      },
+      "description": "User-scoped live workspace snapshot and update-resumption state."
+    },
+    "/community_posts/{postId}": {
+      "schema": {
+        "$ref": "#/entities/CloudCommunityPost"
+      },
+      "description": "School campus community feed posts, reels, videos, and event highlights."
+    },
+    "/follows/{followId}": {
+      "schema": {
+        "$ref": "#/entities/CloudFollowRecord"
+      },
+      "description": "Authenticated user follow relationships."
+    },
+    "/study_submissions/{submissionId}": {
+      "schema": {
+        "$ref": "#/entities/CloudStudySubmission"
+      },
+      "description": "Student study submissions and teacher improvement reviews."
+    }
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "name": "DH 01",
+  "description": "Islamic Qur\u0027an School Management application for DARUL HIKAM01 — Centre for Qur\u0027an and Islamic Educations.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

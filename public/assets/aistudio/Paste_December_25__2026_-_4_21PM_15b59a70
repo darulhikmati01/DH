@@ -1,0 +1,466 @@
+DH 01 — Full Technical & UI Audit
+1. App Identity & Configuration
+App Display Name: DH 01 (app/src/main/res/values/strings.xml, metadata.json)
+Full Organization Title: DARUL HIKAM01 (دار الحكم) — Centre for Qur'an and Islamic Educations
+Address / Contact (Default Config): Damare, Yola South, Adamawa State, Nigeria | +234 704 662 7557 | darulhikmati01@gmail.com
+Single Owner Account: @Darul Hikam 01 / darulhikmati01@gmail.com / School ID: DH-S001 (legacy alias DH-S01) / Role: SUPER_ADMIN
+Android Identifiers:
+applicationId: com.aistudio.applet.lnmvig
+namespace: com.example
+versionCode: 26 | versionName: 26.0
+minSdk: 24 | targetSdk: 36 | compileSdk: 36.1
+URLs:
+Development App URL: https://ais-dev-5ln55r2oro5dcffysgenjw-594846657885.europe-west2.run.app
+Shared App URL: https://ais-pre-5ln55r2oro5dcffysgenjw-594846657885.europe-west2.run.app
+Firebase Project: instant-start | Firestore Database ID: ai-studio-android-dh-fa403794-e65a-4751-b607-d1370080f7f5
+Branding Palette (ui/theme/Color.kt & res/values/colors.xml):
+EmeraldDeep: #123D2B (Primary)
+EmeraldMedium: #1D6245 (Tertiary / Gradient)
+EmeraldSoft: #E7F0EB (Primary Container)
+GoldAccent: #C9A44C (Secondary)
+GoldLight: #F6EED9 (Secondary Container)
+GoldDark: #8C6D23 (On Secondary Container)
+CreamBackground: #F7F3E8 (Light Background)
+CreamSurfaceVariant: #EEE8D8 | PureWhite: #FFFFFF
+InkPrimary: #1A241E | InkMuted: #5D6B62 | BorderWarm: #E2DAC6
+Status: SuccessGreen #1E7E4E | WarningAmber #B7791F | DangerRed #B83232
+Dark Surface Tokens: DarkSurface #0E1D16 | DarkSurfaceElevated #152A20 | DarkCreamText #F3EFE4
+Shapes (ui/theme/Theme.kt): small = 10.dp, medium = 16.dp, large = 22.dp
+Bundled Local Fonts (res/font/ & ui/theme/Type.kt):
+Display / Headings: playfair_display.ttf (DisplayFontFamily)
+Body / UI: plus_jakarta_sans.ttf (BodyFontFamily)
+Qur'an Hafs: amiri_quran.ttf (QuranHafsFontFamily)
+Qur'an Warsh: amiri.ttf (QuranWarshFontFamily)
+Logo, Adaptive Icons & Bundled Assets (res/drawable/, res/mipmap-*/):
+Adaptive launcher icons: mipmap-anydpi-v26/ic_launcher.xml & ic_launcher_round.xml using @drawable/ic_launcher_background + @drawable/ic_launcher_foreground (+ monochrome)
+Raster mipmaps: mdpi, hdpi, xhdpi, xxhdpi, xxxhdpi (ic_launcher.png, ic_launcher_round.png)
+Status notification icon: ic_stat_dh01.xml
+Art/Images: ic_launcher_art.png, img_school_banner.jpg, img_quran_hero.jpg, img_gallery_hall.jpg, img_certificate_seal.jpg, img_fees_notice.png, cert_dhq_a0001.png..cert_dhq_a0005.png
+2. Tech Stack & Architecture
+Platform & Language: Native Android (Kotlin 2.4.21, AGP 9.1.1, Gradle Kotlin DSL, KSP 2.3.14)
+UI Framework: Jetpack Compose (compose-bom:2024.09.00) + Material Design 3 + Extended Material Icons + Pull-to-Refresh (PullToRefreshBox)
+Navigation: Navigation Compose 2.8.9 (NavHost with string route constants in AppRoutes.kt)
+Architecture & State Management: MVVM (SchoolViewModel, GeminiAssistantViewModel) using Kotlin Coroutines/Flow (1.10.2), MutableStateFlow, StateFlow, collectAsStateWithLifecycle(), and manual repository wiring (no Hilt)
+Local Persistence:
+Room Database (2.7.0, schema v13, 45 entities) — offline-first source of truth for school data, users, devices, challenges, email captures, logs, and AI sessions
+DataStore Preferences (1.1.7, file darul_hikam_prefs) — active session state, language, TTS/sound prefs, extended settings, revoked-session registry JSON, device-change requests JSON, OTP rate-limit JSON
+Cloud Persistence & Sync:
+Firebase BoM 35.1.0: Cloud Firestore (firebase-firestore), Firebase Auth (firebase-auth), Firebase App Check (recaptcha + debug), Firebase AI Logic (firebase-ai)
+WorkManager (2.10.0): DarulSyncWorker + NetworkConnectivityMonitor
+Optional / Inactive: SupabaseBackendClient.kt (OkHttp 4.10.0) exists but is unconfigured (placeholders active)
+Authentication: Two-layer auth:
+Google Sign-In via Jetpack CredentialManager (1.5.0) + googleid (1.1.1) → Firebase Auth
+Mandatory School ID + Password portal login (salted PBKDF2-HMAC-SHA256, 10,000 iterations, 256-bit key, constant-time compare) every time the app opens or resumes from ON_STOP
+Media, Browser & Testing: Coil Compose 2.7.0, AndroidX Browser 1.10.0, Secrets Gradle Plugin 2.0.1, JUnit 4.13.2, Robolectric 4.16.1, Compose UI Test
+3. Full File & Component Structure
+Core Entry & Application Layer
+MainActivity.kt — Root activity, auth gate, ON_STOP session lock, revocation check on load/route change, adaptive NavigationBar/NavigationRail, ModalNavigationDrawer, global PullToRefreshBox, and NavHost.
+ui/SchoolViewModel.kt — Central ViewModel orchestrating auth, cloud sync, real-time listeners (owner transfer, app release, revoked registry), CRUD, settings, pull-to-refresh, and device-change OTP/approval flows.
+ui/ai/GeminiAssistantViewModel.kt — DH AI assistant ViewModel backed by Firebase AI Logic (Firebase.ai), supporting normal and login-only help modes.
+ui/navigation/AppRoutes.kt — All 55 route constants and parameterized helpers (student_profile/{studentId}, quran_guidance/{tabIndex}).
+ui/i18n/AppLocalization.kt — Tri-lingual localization (ha Hausa default, ar Arabic RTL, en English).
+ui/auth/GoogleAuthHelper.kt — Credential Manager Google Sign-In helper.
+ui/security/SecurityNotificationHelper.kt — Device telemetry capture and security/update notification posting.
+ui/sound/IslamicSoundManager.kt — Tasbih cues & TTS voice synthesis manager.
+ui/calendar/DualHijriCalendar.kt — Dual Gregorian/Hijri calendar utility.
+Data Layer (data/)
+Local (data/local/):
+AppDatabase.kt — Room v13 database definition (45 entities), migrations, official school seeding.
+SchoolDao.kt — All SQLite queries, including deleteApprovedDevice*, deleteChallengesForDevice, deleteEmailCapturesByEmail, deleteNonOwnerUser.
+SessionPreferences.kt — DataStore darul_hikam_prefs keys, ExtendedSettingsPrefs, NotificationPrefs, and session/removal clearing.
+PasswordHasher.kt — PBKDF2-HMAC-SHA256 hashing and constant-time verification.
+OwnerCredentialVault.kt — Encrypted storage helper for owner-issued credentials.
+FullQuranRepository.kt — Full 6,236-ayah Hafs/Warsh Qur'an data loader.
+PersistentMediaHelper.kt — Local media URI persistence helper.
+Models (data/model/):
+Entities.kt — All 45 Room @Entity tables.
+Enums.kt — Roles, statuses, categories, DelegatedPermission, etc.
+SchoolHierarchy.kt — Official 7-level Rawdah & Darul Hikam structure and schedule.
+SchoolPolicyValidator.kt, StudentRulesAndForm.kt — Validation & form metadata.
+MushafLibraryData.kt, OfficialWalimaCertificates.kt, QuranHadithWisdom.kt — Official content datasets.
+Remote (data/remote/):
+CloudSyncRepository.kt — Firestore sync for /users, /portal_accounts, /school_config/{live_state,owner_device_transfer,app_release,revoked_registry}, /community_posts, /follows, /study_submissions.
+FirestoreModels.kt — Cloud DTOs (CloudUserProfile, CloudPortalAccount, CloudStudentRecord, CloudFeePayment, CloudBackupSnapshot, CloudCommunityPost, CloudFollowRecord, CloudStudySubmission, CloudAppState).
+AppCheckInitializer.kt — Firebase App Check initialization (reCAPTCHA / Debug).
+FirestoreErrorHandler.kt — Structured Firestore error logging/handling.
+SupabaseBackendClient.kt — Optional unconfigured PostgREST/Supabase Auth client.
+Repositories & Codecs (data/repository/):
+SchoolRepository.kt — Primary domain repository (auth, RBAC, full deletion, revocation checks, OTP device-change, school CRUD).
+SecurityRegistryCodec.kt — RevokedSessionRegistry, DeviceChangeRequestRecord, OtpRateLimitCodec, and ACCOUNT_OR_DEVICE_REMOVED_MESSAGE.
+UserDevicePolicyHelper.kt — MULTI:<2..5> policy codec + 6-digit SecureRandom OTP generator & salted SHA-256 hasher.
+DeviceTransferHelper.kt — Owner Device 1 → Device 2 transfer codec.
+LiveStateSnapshotCodec.kt — Full workspace JSON export/merge (skips/deletes revoked users on restore).
+Background Sync (data/sync/):
+DarulSyncWorker.kt — WorkManager background sync worker.
+NetworkConnectivityMonitor.kt — Network reachability Flow.
+Screens (ui/screens/)
+Auth, Portal & Owner:
+PortalAccessScreens.kt — Mandatory School ID + Password login gate, removal banner, Google Sign-In link, login AI help, and Device Options toggle.
+AuthAndAccountScreens.kt — Account profile, password vault, owner registration/ID issuance screens.
+OwnerCommandConsoleScreen.kt — Owner command shell & console commands (/help, /delete ...).
+OwnerCommandManageTab.kt — Owner record manager (USERS, STUDENTS, TEACHERS, STAFF, POSTS, ANNOUNCE, CLASSES, SUBJECTS, CALENDAR, TIMETABLE), deletion feedback banner, and pending device-change approval queue.
+OwnerMemberDetailsDialog.kt — Member details & permissions dialog.
+OwnerUserDeviceManagerDialog.kt — Per-user device manager (lost/change/multi-device).
+PermissionsAndSecurityPanels.kt — RBAC permissions & security logs panels.
+Core Daily Screens:
+HomeAndInfoScreens.kt — Home dashboard, School Info, Contact, All Modules directory.
+ClassroomsAndStudyScreens.kt — Classrooms, lessons, study submissions.
+LiveClassHubScreen.kt — Live class chat/hub UI.
+CommunitySocialScreens.kt — School social feed, reels, posts, comments, follows.
+DocumentsAndMushafScreen.kt — Mushaf & documents library.
+FullQuranReaderPane.kt — Full Arabic Qur'an reader (Hafs/Warsh).
+QuranSearchSelectorSheet.kt — Surah/Ayah jump bottom sheet.
+QuranHadithGuidanceScreen.kt — 40 Qur'an & Hadith guidance screen.
+GeminiAssistantScreen.kt — In-app DH AI assistant chat & library.
+InAppBrowserScreen.kt — Embedded web browser (pull-to-refresh disabled on this route).
+DualCalendarScreen.kt — Gregorian + Hijri calendar & events.
+School Operations:
+StudentManagementScreens.kt, StudentFullRegistrationForm.kt, StudentFormComponents.kt — Student dashboard, records, profile, admissions, promotion, transfer, full registration form.
+PortalsAndStaffScreens.kt — Parent portal, student portal, teacher & staff management.
+ClassesAndAttendanceScreens.kt — Classes, subjects, teacher assignment, timetable, daily attendance & reports.
+QuranLearningScreens.kt — Qur'an levels, reading logs, Hifz, Muraja'ah, Khatmul Qur'an.
+FinanceScreens.kt — Fees dashboard, fee collection, arrears, receipts, corrections.
+ExamsAndCertificatesScreens.kt — Exams, grading scale, results, report cards, certificates.
+CommsAndAdminScreens.kt — Announcements, notifications, messaging, analytics, gallery, branches, audit/backup, and Settings Hub wrapper.
+Settings Hub (ui/screens/settings/):
+SettingsModels.kt — SettingsSection enum, category metadata, search keywords, owner shortcut meta.
+SettingsHubComponents.kt — SettingsSearchBar, AccountsCenterTopCard, SettingsGroupCard, SettingsCategoryRow, SettingsToggleRow, SettingsChoiceChipRow, SettingsInfoRow.
+SettingsCoreSubScreens.kt — AccountsCenterSubScreen, PrivacySecuritySubScreen, NotificationsSubScreen, LanguageDisplaySubScreen.
+SettingsSchoolSubScreens.kt — SchoolPreferencesSubScreen, StorageDataSubScreen, HelpAboutSubScreen, ModulesDirectorySubScreen.
+Reusable UI Components (ui/components/)
+DailySchoolDrawer.kt — Side navigation drawer with branding header, language bar, sound toggle, 16 daily links, 7 official levels, all modules, sign out.
+UserDeviceOptionTabsCard.kt — 3-tab self-service card (1. Change device with OTP flow, 2. Lose device, 3. Multiple device).
+DarulPullToRefreshContainer.kt — Material 3 pull-to-refresh wrapper styled in emerald/gold/white.
+AppUpdateBanner.kt — In-app update & pre-update sync notification banner.
+ConfirmActionDialog.kt — Reusable confirmation & exit dialogs.
+IslamicDesignComponents.kt — Logo emblem, hero header, status pills, empty states.
+NoCopyPastePasswordField.kt — Hardened password input disabling copy/paste.
+InteractiveReelPlayer.kt — Short-form video/reel feed player.
+Theme (ui/theme/)
+Color.kt, Theme.kt, Type.kt
+4. Current Auth, User & Device-Management Flow
+Login Flow
+Google Sign-In Layer: CredentialManager signs the user into Firebase Auth so Firestore rules (request.auth != null) and App Check are satisfied.
+Mandatory Portal Login Gate (PortalLoginGateScreen): User must enter School ID (owner can also use darulhikmati01@gmail.com / DH-S001 / DH-S01) and Password. Raw email login is blocked for non-owners.
+Revocation Check First: SchoolRepository.signIn() checks RevokedSessionRegistry (in DataStore) for revoked deviceId, schoolIdNo, email, connectedGoogleEmail, and userId. Matches fail immediately with: "This account or device has been removed by the owner."
+Password Verification: Verified via PasswordHasher.verifyPassword(...) (PBKDF2-HMAC-SHA256). Wrong attempts are logged to audit_logs and approved_devices telemetry.
+Account State Checks: Blocks AWAITING_OWNER_CREDENTIALS, GOOGLE_AUTH/OWNER_REGISTERED placeholders, suspended (!isActive), and unapproved (!isOwnerApproved) accounts.
+Device Policy Check: Stored in UserAccountEntity.boundDeviceId:
+Single-device default ("" unbound or "<deviceId>" locked 1:1)
+Owner-granted multi-device ("MULTI:<2..5>", tracked per row in approved_devices)
+First-device-wins & strict 1-device-to-1-account enforced across all roles.
+Session Token & Lock: Success writes active_user_id, portal_credentials_verified = true, a random UUID active_session_token, and clears removal_block_message. Leaving/backgrounding (ON_STOP) immediately clears in-memory session state and signs out so fresh login is required every launch.
+Signup / User Issuance
+No open self-activation bypass: Teacher/Staff/Student registrations are created with AWAITING_OWNER_CREDENTIALS or owner-issued School ID + PBKDF2 password (ownerEncryptedPassword stored encrypted locally for Owner reference; never uploaded to /portal_accounts).
+Cloud directory /portal_accounts/{schoolIdNo} is strictly get-only (allow list: if false;) and stores only salted PBKDF2 hash & salt.
+Owner User Deletion & Immediate Revocation
+Owner triggers delete in Owner Command → Manage → Users (SchoolViewModel.removeUserByOwner).
+SchoolRepository.removeUserByOwner() (owner-only guard) executes:
+Collects all bound device IDs (target.boundDeviceId + approved_devices).
+Deletes all matching approved_devices rows and pending login_challenges.
+Deletes matching email_signin_captures for both email and connectedGoogleEmail.
+Deletes user row from Room (deleteNonOwnerUser).
+Adds schoolIdNo, email, connectedGoogleEmail, userId, and all deleted deviceIds to RevokedSessionRegistry (DataStore revoked_registry_json).
+Rejects any pending device-change requests for that user and writes an audit log with deletion counts.
+SchoolViewModel then calls and awaits deleteUserAsOwner, deletePortalAccount, publishRevokedRegistry (Firestore /school_config/revoked_registry), and flushLiveWorkspaceNow(), surfacing a clear summary/error banner (owner_user_removal_feedback).
+Non-Resurrection: LiveStateSnapshotCodec.restoreSnapshotJson() skips (and deletes if present) any non-owner user matching RevokedSessionRegistry.
+Immediate Device Rejection: Real-time Firestore listener (observeRevokedRegistry), app load (LaunchedEffect), and every route visit (onRouteVisited) invoke verifyActiveSessionOrForceSignOut(), which calls clearAllSessionCredentialsForRemoval(), forces sign-out, and shows the red login_removed_banner.
+"Change Device" OTP & Owner Approval Flow
+Where: UserDeviceOptionTabsCard.kt (Tab 1: Change device) + OwnerCommandManageTab.kt (Pending Device-Change Requests card).
+Lookup: Accepts School ID, email, connected Google email, or exact full name.
+OTP Generation: SecureRandom 6-digit code, stored only as salted SHA-256 hash (otpHash + otpSalt) inside DataStore device_change_requests_json (never plaintext).
+Expiry: 10 minutes (600_000 ms)
+Resend cooldown: 60 seconds (60_000 ms)
+Rate limit: max 5 requests/hour/account (OtpRateLimitCodec)
+Verify attempts: max 5 attempts before expiry
+Delivery: Displayed in a clearly marked Preview-Only Verification Code (SMTP/SMS not configured) banner in-app.
+Re-Binding (Dual Path): Both self-service OTP verification AND Owner approval execute completeDeviceRebinding(): revokes the old device (marks approved_devices.isRevoked = true, deletes its challenges, adds to RevokedSessionRegistry + publishes to Firestore), updates boundDeviceId = newDeviceId, and inserts ApprovedDeviceEntity(isApproved = true, isRevoked = false).
+5. Current Navigation & Settings Structure
+Bottom Navigation Bar / Tablet Navigation Rail (7 Tabs)
+home — Home
+classrooms — Classes
+community — Community
+documents_library — Mushaf
+in_app_browser — Google Browser (pull-to-refresh disabled here)
+gemini_assistant — DH AI
+general_settings — Settings
+Side Drawer (DailySchoolDrawer.kt)
+Header: User name, School ID, Role, Owner/Public badge, Tri-lingual switcher (Hausa / Arabic / English), Islamic Sounds switch.
+16 daily links: Home, Classrooms, Community, Mushaf/Docs, Daily Attendance, Qur'an Reading, Hifz Tracker, Khatmul Qur'an & Walima, Timetable, Messaging, Announcements, Fees & Receipts, DH AI, Google Browser, 40 Qur'an & Hadith Guidance, Account Profile.
+7 Official School Levels card (Rawdah + Darul Hikam sections).
+Quick access: All Modules (all_modules), Sign Out (drawer_sign_out).
+All 55 Routes (AppRoutes.kt)
+Core: home, school_info, general_settings, auth, all_modules, owner_command
+Students: student_registration, student_dashboard, student_records, student_profile/{studentId}, admissions, student_promotion, student_transfer
+Portals & Admin: parent_portal, student_portal, teacher_management, staff_management, user_permissions
+Qur'an: quran_levels, quran_reading, quran_hifz, quran_murajaah, khatmul_quran, quran_guidance/{tabIndex}, documents_library
+Academics: classes, subjects, teacher_assignment, timetable, live_class, attendance_daily, attendance_reports
+Finance: fees_dashboard, fees_collect, fees_arrears, payment_receipts, payment_corrections
+Exams: exams, grading_scale, exam_results, report_card, certificates
+Comms & Tools: announcements, notifications, messaging, reports_analytics, gallery, calendar, contact, branches, audit_backup, community, classrooms, gemini_assistant, in_app_browser
+Settings Hub (ui/screens/settings/)
+Includes instant search bar (SettingsSearchBar) filtering across 8 sections (+ Owner shortcut row):
+Accounts Center (ACCOUNTS_CENTER): Profile & identity info rows (name, School ID, email, role, device status), active session details, device options link, Sign Out trigger.
+Privacy & Security (PRIVACY_SECURITY): Profile visibility chips, score visibility chips, data sharing toggle, blocked & revoked devices view, permissions/RBAC link.
+Notifications (NOTIFICATIONS): Attendance alerts, fee reminders, exam updates, announcements, vibration toggle, quiet hours (DND) toggle + label, Android notification/channel health checker + open settings button.
+App Language & Display (LANGUAGE_DISPLAY): Hausa / Arabic / English switcher, Light / Dark / System theme chips, font scale slider (0.85x–1.25x), voice picker + TTS test buttons (HA/AR/EN), Islamic Tasbih sound studio & preview cues.
+DH 01 School Preferences (SCHOOL_PREFERENCES): Default Mushaf Riwayah (HAFS/WARSH), video auto-play, video auto-scroll, confirm-before-actions, owner-only school config (Khatmul fee policy approval toggle, Hijri calendar toggle, fees/bank/WhatsApp details).
+Storage & Data (STORAGE_DATA): Update/sync status info rows, low-data mode toggle, Database Backup & Audit link, Clear Cache action, Owner Command & Diagnostics shortcut.
+Help & About (HELP_ABOUT): App version (BuildConfig.VERSION_NAME / VERSION_CODE), update availability card, School Information, Contact & Support, DH Assistant Help, Complete Directory, Privacy Policy dialog, Terms of Service dialog.
+School Modules Directory (MODULES_DIRECTORY): Categorized launcher cards for every DH 01 module.
+6. Known Bugs, Gaps & Placeholder/Mock Code
+No Real Email/SMS Provider for Change-Device OTP: OTP codes are generated and verified securely (salted SHA-256 hash, 10m expiry, 60s cooldown, 5/hr rate limit), but there is no SMTP/SMS backend or Cloud Function yet. Codes display in a preview-only banner inside the app.
+Device-Change Requests Are Local-Only: device_change_requests_json is persisted in DataStore only (not yet synced to a dedicated Firestore collection like /device_change_requests/{id}). Cross-device owner approval currently requires the request to live in the same synced state. (By contrast, revoked_registry is synced via /school_config/revoked_registry.)
+Persisted Settings Not Globally Wired at Runtime:
+displayThemeMode (LIGHT / DARK / SYSTEM) is saved in DataStore, but MainActivity.kt does not yet pass it into DarulHikamTheme(darkTheme = ...).
+fontScale (0.85f–1.25f) is saved in DataStore, but not yet applied via LocalDensity at the app root.
+quietHoursEnabled, profileVisibility, scoreVisibility, dataSharingEnabled, lowDataMode, and appLockEnabled are persisted/displayed in Settings, but not yet enforced globally across notifications, feeds, and networking.
+No-Op Card Click: SettingsCoreSubScreens.kt:114 passes onClick = {} to AccountsCenterTopCard inside AccountsCenterSubScreen.
+Stale Hardcoded Version String: SettingsModels.kt:180 hardcodes "v24.0" in the Hausa subtitle of Help & About, while app/build.gradle.kts is versionCode = 26, versionName = "26.0".
+Self-Service Account Deletion / Deactivation: AccountsCenterSubScreen shows identity info and Sign Out; full permanent deletion is strictly Owner-only inside Owner Command (no self-service user deactivation/deletion request button yet).
+Unconfigured Supabase Client: SupabaseBackendClient.kt contains placeholder checks for SUPABASE_URL / SUPABASE_PUBLISHABLE_KEY and is inactive; Firebase Firestore + Auth is the active backend.
+Missing "Shawarma da Tambayoyi" Domain Data: There are zero Shawarma/food/quiz tables, screens, or preferences in DH 01. The only Quiz hits in the codebase are Icons.Default.Quiz used on Examinations screens.
+7. Full Summary of Data Schemas / Models
+A. User (UserAccountEntity — Room user_accounts / Firestore /users & /portal_accounts)
+JSON
+{
+  "id": 1,
+  "fullName": "string",
+  "email": "string",
+  "phone": "string",
+  "passwordHash": "PBKDF2-HMAC-SHA256 Base64 string",
+  "salt": "16-byte random Base64 string",
+  "role": "SUPER_ADMIN | DIRECTOR | ADMIN | MANAGER | ACADEMIC_MANAGER | ACCOUNTANT | REGISTRAR | TEACHER | PARENT | GUARDIAN | STUDENT",
+  "branchId": 1,
+  "linkedStudentCodesCsv": "string",
+  "optionalExternalId": "string",
+  "schoolIdNo": "DH-S000001",
+  "gender": "string",
+  "dateOfBirth": "string",
+  "homeAddress": "string",
+  "classOrDepartment": "string",
+  "fatherName": "string",
+  "connectedGoogleEmail": "string",
+  "connectedFacebookId": "string",
+  "delegatedPermissionsCsv": "string",
+  "boundDeviceId": "\"\" | \"<deviceId>\" | \"MULTI:2..5\"",
+  "ownerEncryptedPassword": "string (LOCAL ONLY — never uploaded to /portal_accounts)",
+  "canViewReports": false,
+  "canEditRecords": false,
+  "canApproveRecords": false,
+  "canDeleteRecords": false,
+  "isActive": true,
+  "isOwnerApproved": false,
+  "createdAt": 1700000000000
+}
+B. Device (ApprovedDeviceEntity — Room approved_devices)
+JSON
+{
+  "deviceId": "string (PK)",
+  "deviceName": "string",
+  "assignedUserId": "string (schoolIdNo or email)",
+  "assignedUserName": "string",
+  "assignedRole": "string",
+  "isApproved": true,
+  "isRevoked": false,
+  "approvedBy": "string",
+  "lastSeenLabel": "string",
+  "createdAt": 1700000000000
+}
+C. Owner Login Challenge (LoginChallengeEntity — Room login_challenges)
+JSON
+{
+  "challengeId": "CHL-XXXXXXXX (PK)",
+  "requestingDeviceId": "string",
+  "requestingDeviceName": "string",
+  "requestingOsVersion": "string",
+  "locationLabel": "string",
+  "expectedCode": "2-digit string",
+  "candidateCodesCsv": "string",
+  "status": "PENDING | APPROVED | DENIED",
+  "createdAt": 1700000000000,
+  "resolvedAt": 0
+}
+D. Email Sign-In Capture (EmailSignInCaptureEntity — Room email_signin_captures)
+JSON
+{
+  "id": 1,
+  "email": "string",
+  "displayName": "string",
+  "photoUrl": "string",
+  "linkedSchoolIdNo": "string",
+  "deviceId": "string",
+  "deviceModel": "string",
+  "osVersion": "string",
+  "locationLabel": "string",
+  "timeZoneId": "Africa/Lagos",
+  "capturedDateLabel": "string",
+  "createdAt": 1700000000000
+}
+E. Revoked Sessions Registry (RevokedSessionRegistry — DataStore revoked_registry_json & Firestore /school_config/revoked_registry)
+JSON
+{
+  "revokedSchoolIds": ["DH-S10001"],
+  "revokedEmails": ["removed@example.com"],
+  "revokedDeviceIds": ["DEV-OLD-111"],
+  "revokedUserIds": ["42"],
+  "revokedSessionTokens": ["uuid-token"],
+  "updatedAt": 1700000000000
+}
+F. Device-Change OTP Request (DeviceChangeRequestRecord — DataStore device_change_requests_json)
+JSON
+{
+  "requestId": "DCR-XXXXXXXX",
+  "userSchoolId": "DH-S10001",
+  "userEmail": "user@example.com",
+  "userFullName": "string",
+  "oldDeviceId": "DEV-OLD-111",
+  "currentDeviceLabel": "Samsung A14",
+  "newDeviceId": "DEV-NEW-222",
+  "newDeviceLabel": "Pixel 8",
+  "reason": "string",
+  "otpHash": "SHA-256 hex (salted — NEVER plaintext OTP)",
+  "otpSalt": "16-char hex string",
+  "otpExpiresAt": 1700000600000,
+  "otpAttempts": 0,
+  "resendAvailableAt": 1700000060000,
+  "status": "PENDING | APPROVED | VERIFIED | REJECTED | EXPIRED",
+  "createdAt": 1700000000000,
+  "resolvedAt": 0,
+  "resolvedBy": "string"
+}
+G. Sessions & Settings (SessionPreferences.kt — DataStore darul_hikam_prefs)
+JSON
+{
+  "active_user_id": 1,
+  "portal_credentials_verified": false,
+  "active_session_token": "uuid-string",
+  "removal_block_message": "",
+  "last_route": "home",
+  "app_language": "ha",
+  "islamic_sounds_enabled": true,
+  "selected_voice_index": 0,
+  "tts_speech_rate": 1.0,
+  "tts_pitch": 1.0,
+  "tts_auto_speak": false,
+  "video_auto_play": true,
+  "video_auto_scroll": false,
+  "confirm_before_actions": true,
+  "hijri_offset_days": 0,
+  "notificationPrefs": {
+    "notify_attendance": true,
+    "notify_fees": true,
+    "notify_exams": true,
+    "notify_announcements": true
+  },
+  "extendedSettingsPrefs": {
+    "quiet_hours_enabled": false,
+    "quiet_hours_label": "22:00 – 05:00",
+    "notification_vibration_enabled": true,
+    "profile_visibility": "SCHOOL_ONLY",
+    "score_visibility": "TEACHERS_PARENTS",
+    "data_sharing_enabled": false,
+    "app_lock_enabled": true,
+    "display_theme_mode": "LIGHT",
+    "font_scale": 1.0,
+    "default_mushaf_riwayah": "HAFS",
+    "low_data_mode": false
+  }
+}
+H. Quizzes / "Shawarma da Tambayoyi" Items
+Not present in DH 01. No quiz/food schema, table, or model exists in this codebase.
+I. Other Room Tables Summary (37 Additional School Tables in AppDatabase v13)
+school_config, branches, quran_levels, students, admission_applications, student_movements, teachers, staff_members, school_classes, subjects, timetable_slots, quran_reading_logs, hifz_records, murajaah_logs, khatmul_records, attendance_records, fee_payments, fee_corrections, fee_invoices, examinations, grade_scales, exam_results, certificates, announcements, notifications, school_messages, gallery_items, calendar_events, audit_logs, community_posts, post_comments, user_follows, event_rsvps, class_lessons, study_submissions, school_documents, offline_sync_queue, saved_collections, saved_collection_items, assistant_sessions, assistant_messages, assistant_library_items.
+J. Firestore Collections (firestore.rules)
+/admins/{adminId}
+/users/{userId} (+ subcollections: students, fee_payments, cloud_backups, app_state)
+/school_config/{configId} (live_state, owner_device_transfer, app_release, revoked_registry)
+/portal_accounts/{schoolIdKey} (get-only, list: false)
+/community_posts/{postId}
+/follows/{followId}
+/study_submissions/{submissionId}
+Fix user deletion, bound device revocation, and the "Change Device" 6-digit OTP generation in my DH01 app (owner username: @Darul Hikam 01). Do not use placeholder/mock-only UI hiding—wire real state and persistence across the entire app.
+Implement these exact fixes:
+Complete Owner User Deletion (User + Email + Devices)
+In the Owner/Admin User Management panel, make the "Remove / Delete User" action permanently delete:
+a) the user record from the database/store,
+b) their email/login credential entry so they cannot sign back in,
+c) all bound device IDs and active session tokens linked to that user.
+Add every deleted user ID, email, and device/session token to a revoked-sessions list.
+Re-fetch and update the user list immediately after deletion so removed users do not reappear on page refresh.
+Immediate Bound Device Revocation
+On every app load, route change, login check, and protected action, verify the current user ID, email, session token, and device ID against the active store and revoked-sessions list.
+If the user or device has been deleted or revoked, immediately clear localStorage/sessionStorage/cookies, force sign-out, block access to all DH01 screens, and display: "An cire wannan asusu ko na'ura daga DH01. (This account or device has been removed by the owner.)"
+Working "Change Device" Flow + 6-Digit OTP Generation
+On the Login and Account Recovery screens, fix the "Change Device" button so it opens a clean form accepting: email/username, new device label, and optional reason.
+When submitted, generate a cryptographically random 6-digit OTP code stored with a 10-minute expiration timestamp, attempt counter (max 5 tries), and 60-second resend cooldown.
+Send the OTP via the configured email/SMS backend endpoint; if no external SMTP/SMS service is configured in preview mode, show a clearly labeled "Preview Mode OTP" banner/log for testing so the code is always generated and verifiable.
+Once the user enters the valid 6-digit OTP (or the owner approves the request in the DH01 Owner/Admin queue), revoke the old device, bind the new device ID, and allow login on the new device.
+Verification & Error Handling
+Show clear loading, success, and error messages for every step (deletion, revocation, OTP sent, OTP expired, invalid OTP).
+Ensure no console errors and persist all changes cleanly.
+Gemini Helium
+Ran for 5m 56s
+
+Worked for 5m 56s
+Update removal message and deletion checks
+Done
+Sync device change requests and protected checks
+Done
+Wire Change Device on login and recovery
+Done
+Add deletion loading and OTP feedback states
+Done
+Verify build and run unit tests
+Done
+All requested fixes are now wired and verified across DH 01:
+Complete Owner Deletion & Non-Resurrection: Deleting a user in Owner Command → Manage → Users now shows an inline loading spinner, permanently deletes the user, email lookup entries, bound devices, and login challenges locally and in Cloud Firestore, publishes and re-fetches /school_config/revoked_registry, and blocks deleted accounts from reappearing through live cloud syncs or Google Sign-In (syncSignedInGoogleUser).
+Immediate Revocation on Every Check & Protected Action: Revoked users and devices are now rejected on app load, route changes, login checks, real-time Firestore revocation pushes, and every protected action (requirePermission), immediately clearing session data, forcing sign-out, and displaying "An cire wannan asusu ko na'ura daga DH01. (This account or device has been removed by the owner.)".
+Change Device 6-Digit OTP + Cloud-Synced Approval: Both the Login screen and the Recovery dialog now open the Change Device flow directly, generating a salted-hashed 6-digit OTP (10-minute expiry, 60-second resend cooldown, max 5 attempts/hour) shown inside a clearly labeled Preview Mode OTP (SMTP/SMS not configured) banner, and syncing device-change requests via live_state so either inline OTP verification or Owner approval revokes the old device and binds the new one. I also fixed the stale v24.0 Hausa label in Settings so it reads BuildConfig.VERSION_NAME dynamically.
+The project compiled cleanly and all unit and Robolectric tests passed (including 2 new tests for blocking revoked Google-sync resurrection and syncing device-change requests across devices).
+Update my DH01 app (owner username: @Darul Hikam 01) to enforce two strict login and device-security rules:
+Mandatory Profile Picture for All Users (Including Owner)
+Require a non-empty profile picture for every account during sign-up, first login, and profile edits—including the owner (@Darul Hikam 01).
+Block saving or entering the app if no photo is uploaded or captured; show a clear validation error and allow camera capture or image file upload with cropping/preview.
+On every app load, check the active user's avatar/profile picture URL. If missing or empty, redirect to a mandatory "Upload Profile Photo" gate before allowing access to DH01 screens.
+Device Fingerprint & Metadata Lock (Survives "Clear App Data")
+Collect available client/device metadata on login/registration: device name/label, model/platform hints, OS/browser/UI viewport info, timezone, language, and a persistent device token.
+Note that browser/Android "Clear App Data" wipes localStorage, so store the bound device fingerprint/record and revoked-device list on the server/database (not only in localStorage).
+On app start or after clearing app data, compute/check the device signature and compare it against the user's registered devices. If the device is not registered or was revoked, block entry, clear local state, and show "This device is not registered for DH01. Request a device change or owner approval."
+Display the captured device name, model, and UI/platform details in the Owner Device Management panel so the owner can approve, reject, or revoke specific devices.
+Gemini Helium
+Ran for 25m 35s
+
+Worked for 25m 35s
+Add avatar and device fingerprint core
+Done
+Wire repository and ViewModel enforcement
+Done
+Build mandatory profile photo gate
+Done
+Upgrade owner device metadata panel
+Done
+Verify build and tests
+Done
+DH 01 now requires a verified profile photo for every account—including the Owner (@Darul Hikam 01)—during registration, profile edits, and on every app load, blocking access with a full-screen "Upload Profile Photo" gate that supports camera capture, zero-permission gallery upload, and crop/zoom preview. Device locking now uses a deterministic ANDROID_ID and hardware-based signature that survives "Clear App Data," stores rich metadata (device name, model, platform/hardware, OS, UI viewport, timezone, and language) in cloud sync, and rejects unregistered or revoked devices with: "This device is not registered for DH01. Request a device change or owner approval." The Owner Device Management panel displays those full device details with Approve and Reject/Revoke controls, and both the app build and all security/auth unit tests pass.
+The previous run finished steps 1–12 (avatar & device fingerprint core, repository/ViewModel enforcement, mandatory profile photo gate, and owner device metadata panel) but stopped at "Verify build and tests" after hitting 3 "Failed to read file" errors.
+Do not redo steps 1–12. Only do the following to fix the errors and finish cleanly:
+List the exact file paths that failed to read in the previous run and check whether those files exist, were renamed, or were imported with the wrong path.
+Fix any broken imports, missing file references, TypeScript/Kotlin/compile errors, or unresolved symbols caused by those missing files.
+Run the build/typecheck/tests and report the exact errors (if any remain) or confirm the build passes cleanly.
+Keep the DH01 app name and @Darul Hikam 01 owner username intact.
+Gemini Helium
+Ran for 1m
+
+Worked for 1m 1s
+The 3 "Failed to read file" errors in the previous run were wrong guessed paths before locating the real files (none of the files were missing, deleted, or imported under wrong paths):
+/app/src/main/java/com/example/data/preferences/SessionPreferences.kt → actually exists at /app/src/main/java/com/example/data/local/SessionPreferences.kt
+/app/src/main/java/com/example/util/SecurityNotificationHelper.kt → actually exists at /app/src/main/java/com/example/ui/security/SecurityNotificationHelper.kt
+/app/src/main/java/com/example/ui/components/OwnerUserDeviceManagerDialog.kt → actually exists at /app/src/main/java/com/example/ui/screens/OwnerUserDeviceManagerDialog.kt
+Imports & symbols: Verified zero references to the wrong package paths anywhere in app/src/. No fixes were needed.
+Build & tests: compile_applet succeeded (Build succeeded - the applet is compiled), and all 6 unit/Robolectric test suites (ProfilePhotoAndDeviceFingerprintTest, UserRevocationAndDeviceChangeTest, AuthWorkflowRobolectricTest, MandatoryAuthUiRobolectricTest, SettingsPrefsRobolectricTest, ExampleUnitTest) pass with zero errors (BUILD SUCCESSFUL).
+Identity: App name remains DH 01 in both strings.xml and metadata.json, and owner username @Darul Hikam 01 is intact.
+Use Arrow Up, Arrow Down, Home, and End to move between turns, Enter to jump to one, and Escape to return to the chat.
+
+No file chosenNo file chosen
+

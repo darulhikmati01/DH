@@ -1,0 +1,933 @@
+PROMPT 01
+MASTER PROMPT — Native Android School Management App
+DARUL HIKAM01 — NATIVE ANDROID SCHOOL MANAGEMENT APPLICATION
+MASTER BUILD PROMPT FOR GOOGLE AI STUDIO (ANDROID BUILD MODE)
+
+ROLE AND EXPECTED RESULT
+Act as a senior Android product engineer, Kotlin developer, Jetpack Compose UI/UX designer, PostgreSQL/Supabase architect, and application security engineer. Build the actual native Android application for DARUL HIKAM01. Do not build a website, web dashboard, PWA, or prompt-book website. In Google AI Studio, use the Android platform option and generate a real Kotlin + Jetpack Compose Android project.
+
+The result must be a working application with real navigation, reusable UI components, validated forms, persistence, role-based access, and connected database workflows. Do not claim a feature is complete if it is only a static screen or mock button.
+
+1. OFFICIAL SCHOOL IDENTITY
+- Application name: DARUL HIKAM01
+- Institution: Centre for Qur'an and Islamic Educations
+- Arabic name: دار الحكم
+- Location: Damare, Yola South, Adamawa State, Nigeria
+- Currency: Nigerian Naira (NGN / ₦)
+- Time zone: Africa/Lagos
+- Brand colors: deep Islamic green, gold, white, and cream
+- Visual style: dignified Islamic educational identity, clean typography, subtle geometric motifs, strong readability, accessible contrast, and uncluttered Android navigation.
+- Languages: English and Hausa for application navigation and messages; Arabic text support where needed. Support correct RTL layout for Arabic passages and labels. Do not machine-translate Qur'anic text.
+
+2. PLATFORM AND PROJECT PRESERVATION
+- Build a native Android app using Kotlin, Jetpack Compose, and Material 3.
+- Use a maintainable MVVM architecture with repositories, ViewModels, Kotlin coroutines, and StateFlow.
+- Use Navigation Compose or the navigation approach already present in the imported project.
+- Inspect the current project files, Gradle versions, package name, navigation, models, ViewModels, database and existing Supabase setup before changing anything.
+- If this is an existing project, preserve its package identity, working screens, data, migrations and dependencies. Extend the existing project; do not replace it with an unrelated starter app.
+- Do not delete, rename, or overwrite existing database tables or migrations without explicit approval.
+- Add changes incrementally and document every new dependency.
+- Prefer compatible stable library versions. Verify the versions against the project's Kotlin and Android Gradle Plugin versions; do not guess incompatible versions.
+
+3. DATABASE AND BACKEND
+Use the user's existing Supabase project as the primary cloud backend. Do not silently replace it with Firebase or create a second database.
+- Use the official Supabase Kotlin SDK (`supabase-kt`) modules needed for Auth, PostgREST, Storage and Realtime, after checking compatibility with the current Android/Kotlin project.
+- Use Supabase Auth with email and password.
+- Use PostgreSQL as the source of truth for shared school records.
+- Use private Supabase Storage buckets for student photos and restricted documents.
+- Use PostgreSQL Row Level Security (RLS) on every table exposed through the Data API.
+- A mobile app may contain only the Supabase publishable key (or legacy anon key if the existing project has not migrated). Never embed a Supabase secret key or service_role key in the APK, source code, assets, logs or BuildConfig.
+- Do not hardcode real credentials. Read configuration through a safe build-time configuration mechanism and provide a clearly named example configuration with placeholders only.
+- Do not invent the user's Supabase URL, keys, project ID, schema or existing table names. Inspect what is available; when configuration is missing, create exact setup instructions and leave the integration clearly marked as awaiting configuration.
+- Keep any privileged operation in a properly secured server-side component or Supabase Edge Function, not in the Android client.
+
+4. LOGIN, ACCOUNTS AND PERMISSIONS
+Implement email-and-password login, logout, password recovery, session restoration, account activation/deactivation and protected navigation.
+Initial roles:
+- Super Administrator
+- Administrator
+- Teacher / Malami
+- Student
+- Parent / Guardian
+
+The Administrator manages staff roles and permissions. Support granular permissions such as view, create, edit, approve, correct and export. Financial permissions must be assigned explicitly to authorized staff. Do not assume every staff member can see financial or child-protection information.
+
+Enforce authorization in both the UI and the database. Hiding a button is not security. Parent accounts may access only children officially linked and verified. Students may access only their own permitted records. Teachers may access only assigned classes and students. Keep an audit record for privileged operations.
+
+5. STUDENT ADMISSION AND PERMANENT ID
+Create student admission, applications, review/approval, profile, search, filtering, class assignment, promotion, transfer, suspension and completion workflows.
+Student profile fields should include full name, photograph, gender, date of birth where required, admission date/year, permanent Student ID, class, learning level, branch, parent/guardian links, contact details and an emergency contact. Minimize sensitive information and restrict access.
+Permanent Student ID format:
+DH-000001, DH-000002, DH-000003...
+Rules:
+- Generate IDs safely and transactionally in the database.
+- Each ID is globally unique across all branches.
+- Never change an ID after issue, including after promotion, re-admission or branch transfer.
+- Display Permanent Student ID and Admission Year on the student ID card.
+- Keep any separate admission/registration number distinct from the Permanent Student ID.
+- Never create fictitious real student records. Demo data, when absolutely needed for UI previews, must be labelled DEMO and kept separate from production records.
+
+6. SCHOOL BRANCHES
+Support future branches. Initial location is Damare, Yola South, Adamawa State, Nigeria. A branch transfer must preserve the permanent Student ID and the student's historical attendance, payments, results and Qur'an learning records. Restrict branch staff to their authorized branch unless a higher-level role grants wider access.
+
+7. OFFICIAL QUR'AN LEARNING LEVELS
+Create and display these six school levels:
+1. Huruuful Hikmah — learning Arabic letters only.
+2. Raubhatul Hikmah — Qur'an learning target up to Juz 2.
+3. Miftaahul Hikmah — Qur'an learning target up to Juz 10.
+4. Baabul Hikmah — Qur'an learning target up to Juz 20.
+5. Baitul Hikmah — school milestone value supplied as 40; the unit is pending confirmation. Do not label this as Juz 40.
+6. Daarul Hikmah — school milestone value supplied as 60; the unit is pending confirmation. Do not label this as Juz 60.
+
+Store the last two milestones as configurable numeric values with an unconfirmed unit until the Administrator confirms whether the intended unit is Hizb or another school-defined measurement. Never silently reinterpret them.
+
+Qur'an learning modules:
+- Reading tracker: Surah, Ayah range, page, Juz (valid Qur'an Juz range 1–30), reading date, reading quality and teacher comments.
+- Hifz tracker: memorized Surah/Ayah range, date, assessment, retention and revision status.
+- Muraja'ah tracker: assigned portion, completed portion, mistakes count, performance, date and teacher feedback.
+- Student learning history and progress summaries.
+- Teacher assignments and verification.
+- Khatmul Qur'an: record completion only after authorized verification of full Qur'an completion, supervising teacher, date, review and certificate information.
+
+8. CLASSES, SUBJECTS AND EXAMINATIONS
+Administrators manage classes, academic sessions, learning levels, subjects, assessment types, grading scales, pass marks and result publication. Teachers may enter scores only for assigned classes and subjects. Provide examination creation, mark entry, approval, results, report cards and historical records. Do not invent grading rules: require Administrator configuration before calculating official grades. Keep draft results private until published by an authorized role.
+
+9. TIMETABLE, ATTENDANCE AND HOLIDAYS
+Use Africa/Lagos local time. Timetable rules:
+- Monday, Tuesday and Wednesday: after Fajr to 09:00, and 12:00 to 15:00.
+- Thursday and Friday: morning attendance only; the exact morning end time is configurable by the Administrator because it has not been specified.
+- Saturday and Sunday: after Fajr to 12:30. Do not create attendance sessions after 12:30 on these days.
+- The Fajr-based start time must be configurable or supplied from the school's approved daily schedule; do not hardcode a fixed clock time for Fajr.
+- Eid al-Fitr holiday: 3 days.
+- Eid al-Adha holiday: 3 days.
+- Administrators may configure other holidays and exceptional school closures.
+
+Attendance states: Present, Absent, Late and Excused. Prevent duplicate attendance entries for the same student/session unless an authorized correction is recorded with a reason. Provide daily, weekly, monthly and student-level history and reports.
+
+10. SCHOOL FEES AND FINANCIAL RECORDS
+Confirmed fees:
+- Monthly school fee: ₦1,000, payable at the end of each month.
+- Annual end-of-year fee: ₦1,000, payable at the end of the year.
+- Returning students may have arrears from applicable unpaid periods. Show each period and calculation; do not charge periods outside the student's applicable enrolment period without an approved policy.
+- The proposed Khatmul Qur'an fee of ₦50,000 is under review. Keep it disabled and do not create invoices or automatic charges for it until the Administrator formally approves the policy.
+
+Provide fee configuration, invoices, payment entry, receipt numbers, payment history, balances, arrears, reconciliation, reports and receipt printing/export. Never fabricate a successful payment. A receipt may only be issued for a recorded and confirmed payment.
+
+Payment corrections:
+- Never silently edit or delete a posted financial transaction.
+- Use adjustment/reversal records, with the original transaction retained.
+- Record correction reason, requested by, approved by, timestamps and before/after values.
+- Apply permission checks and audit logging.
+- Use database transactions and uniqueness/idempotency controls to prevent duplicate payment posting.
+
+11. PARENT AND STUDENT PORTALS
+Parent portal: linked children, profile, attendance, Qur'an progress, published results, fee balances, payment history and school announcements. Parents must only see children linked to their verified account.
+Student portal: own profile, class, timetable, attendance, Qur'an learning history, published results and approved announcements. Never expose unrelated student records.
+
+12. ANNOUNCEMENTS, NOTIFICATIONS AND GALLERY
+Provide school announcements, class notices, calendar/events, notification preferences and an approved school gallery. In-app notifications are the initial requirement. Email, SMS, WhatsApp and push services must be clearly marked as requiring provider configuration before being shown as operational. Do not pretend external integrations are connected.
+
+13. REPORTS AND DOCUMENTS
+Provide authorized dashboards and date/class/branch filters for student counts, admissions, attendance, Qur'an progress, examination results, payments and arrears. Generate printable/exportable reports and receipts with real data. Protect student photos and private documents through private storage and signed/authorized access. Provide certificate generation only after authorized completion verification.
+
+14. ONLINE AND OFFLINE OPERATION
+The app must work online and provide carefully limited offline support.
+- Use Room as a local cache for permitted data and DataStore for non-sensitive preferences.
+- Use WorkManager or an equivalent reliable mechanism for background synchronization.
+- Offline view access is limited to data already cached for the signed-in user and within the valid session policy.
+- Allow offline queueing for approved low-risk items such as attendance and Qur'an learning logs, with unique operation IDs and conflict handling.
+- Do not allow offline payment confirmation or receipt issuance. Financial posting must require online server/database confirmation.
+- Show online/offline state, pending sync count, last successful sync and sync errors.
+- Never overwrite a newer server record silently. Provide authorized conflict resolution and audit logs.
+- Do not cache passwords, secret keys or privileged credentials.
+
+15. REQUIRED APPLICATION NAVIGATION
+Build connected screens and real navigation for:
+- Home Dashboard
+- School Information
+- Student Registration / Admissions
+- Student Records and Profile
+- Student Promotion and Branch Transfer
+- Parent Portal
+- Student Portal
+- Teacher and Staff Management
+- User Roles and Permissions
+- Qur'an Learning Levels
+- Qur'an Reading Tracker
+- Hifz Tracker
+- Muraja'ah Tracker
+- Khatmul Qur'an Management
+- Classes and Subjects
+- Teacher Assignments
+- Timetable
+- Daily Attendance and Attendance Reports
+- School Fees
+- Payments and Receipts
+- Arrears and Payment Corrections
+- Examinations and Results
+- Certificates
+- Announcements and Notifications
+- Reports and Analytics
+- Calendar and Holidays
+- School Gallery
+- Branch Management
+- General Settings
+- Audit Logs
+
+Use a navigation rail/drawer on larger screens and a clear bottom navigation or adaptive navigation pattern on phones. Provide loading, empty, validation, success and error states for every data-driven screen.
+
+16. QUALITY, TESTING AND ACCEPTANCE
+- Compile the project after each phase and fix all compiler errors before proceeding.
+- Test navigation, back actions, form validation, authentication, role boundaries and database operations.
+- Test RLS access for Administrator, Teacher, Parent and Student, including denial cases.
+- Test Student ID uniqueness and branch transfer preservation.
+- Test timetable rules, Eid holiday closure and duplicate attendance prevention.
+- Test fee amounts, arrears transparency, Khatmul fee disabled state and payment correction audit history.
+- Test offline queue replay, duplicate prevention and sync conflict handling.
+- Test small Android phones, larger screens, accessibility, dark text contrast and Arabic RTL rendering.
+- Do not mark a module complete until its UI, data persistence, authorization and tests work.
+
+17. BUILD ORDER
+Work in phases, but keep the project coherent:
+Phase 0: inspect the imported project and report the current architecture and missing configuration.
+Phase 1: design system, navigation, authentication, profiles and roles.
+Phase 2: student admissions, permanent IDs, guardians and branches.
+Phase 3: Qur'an levels, reading, Hifz, Muraja'ah and Khatmul records.
+Phase 4: classes, subjects, timetable, attendance and holidays.
+Phase 5: fees, invoices, payments, receipts, arrears and corrections.
+Phase 6: examinations, grading and results.
+Phase 7: parent/student portals, announcements, notifications and gallery.
+Phase 8: reports, offline sync, security testing, backup guidance and release preparation.
+
+At the end of each phase, summarize files created/changed, database migrations added, tests run, known limitations and the next phase. Continue to the next phase without asking the user to repeat confirmed requirements. Ask only if a missing decision blocks a potentially destructive or legally/financially consequential action.
+
+FINAL INSTRUCTION
+Build DARUL HIKAM01 as a real native Android school-management application, not a static mockup. Preserve existing project code and confirmed school rules. Do not invent student records, payment transactions, school policies, grades, API credentials, integrations or deployment status. Clearly identify anything that still requires the Administrator's decision or the user's account configuration.
+
+
+
+========================================================================
+
+
+
+PROMPT 02
+Homepage Prompt
+Create a professional Islamic Qur'an school mobile app homepage for DARUL HIKAM01.
+
+The app should include:
+1. School introduction.
+2. Student registration.
+3. Student and parent access.
+4. Qur'an learning levels.
+5. Attendance information.
+6. Monthly and annual school fees.
+7. Examination and results.
+8. Announcements and notifications.
+9. Contact and school information.
+
+Use an elegant green, gold, white and cream design. Make the interface simple, modern and easy to navigate.
+
+Include a welcome message, official school logo, attractive Islamic educational illustrations, quick-access buttons, latest announcements and a clear navigation menu.
+
+The homepage should be responsive and suitable for Android mobile devices.
+
+
+
+========================================================================
+
+
+
+PROMPT 03
+School Information
+Create a professional School Information page for DARUL HIKAM01.
+
+Include:
+1. Official school name.
+2. School logo.
+3. School motto.
+4. School introduction.
+5. Mission and vision.
+6. School address.
+7. Contact phone number.
+8. Email address.
+9. School location.
+10. School opening and operating hours.
+
+Use a clean Islamic design with green, gold, white and cream colors.
+
+
+
+========================================================================
+
+
+
+PROMPT 04
+General Settings
+Create a comprehensive General Settings dashboard for DARUL HIKAM01.
+
+Include:
+1. School profile settings.
+2. Logo and branding settings.
+3. Language settings.
+4. Currency settings (NGN).
+5. Academic year settings.
+6. Date and calendar settings.
+7. Branch management settings.
+8. User account settings.
+9. Notification settings.
+10. Security and privacy settings.
+
+Only authorized administrators should modify official settings.
+
+
+
+========================================================================
+
+
+
+PROMPT 05
+Student Registration Form
+Create an online Student Registration Form for DARUL HIKAM01.
+
+Include:
+1. Student full name.
+2. Date of birth.
+3. Gender.
+4. Student photograph.
+5. Home address.
+6. Parent or guardian name.
+7. Parent phone number.
+8. Parent email.
+9. Emergency contact.
+10. Previous Qur'an learning experience.
+11. Requested learning level.
+12. Admission date.
+
+Generate a permanent unique Student ID using the format DH-000001.
+
+Make the form simple, professional and mobile-friendly.
+
+
+
+========================================================================
+
+
+
+PROMPT 06
+Student Profile
+Create a professional Student Profile page for DARUL HIKAM01.
+
+Display student photograph, full name, permanent Student ID, admission year, learning level, class, parent information, attendance summary, payment status and Qur'an learning progress.
+
+Allow authorized administrators to edit student records.
+
+
+
+========================================================================
+
+
+
+PROMPT 07
+Student Admission Management
+Create a Student Admission Management System.
+
+Allow administrators to review applications, approve admissions, reject incomplete applications, assign classes, assign learning levels and generate permanent Student IDs.
+
+Keep admission records organized and searchable.
+
+
+
+========================================================================
+
+
+
+PROMPT 08
+Student Promotion and Level Transfer
+Create a Student Promotion and Level Transfer Management page.
+
+Allow authorized administrators to promote students from one Qur'an learning level to another, record promotion dates, preserve previous academic records and maintain the permanent Student ID.
+
+
+
+========================================================================
+
+
+
+PROMPT 09
+Student Transfer Between Branches
+Create a student transfer workflow between DARUL HIKAM01 branches. Preserve the permanent Student ID and all historical Qur'an progress, attendance, examination and financial records. Record source branch, destination branch, transfer date, approving Administrator and reason. Restrict transfers to authorized users.
+
+
+
+========================================================================
+
+
+
+PROMPT 10
+Student Search and Records
+Create a Student Records Search and Management page.
+
+Include search by student name, Student ID, admission year, class, learning level and branch.
+
+Provide filters, student profiles and authorized record management.
+
+
+
+========================================================================
+
+
+
+PROMPT 11
+Parent and Guardian Portal
+Create a secure Parent and Guardian Portal for DARUL HIKAM01.
+
+Parents should be able to:
+1. View their children's profiles.
+2. Check attendance.
+3. Monitor Qur'an learning progress.
+4. View payment history.
+5. View outstanding fees.
+6. Check examination results.
+7. Receive school announcements.
+8. Contact teachers and administrators.
+
+Parents must only access children officially linked to their verified accounts.
+
+
+
+========================================================================
+
+
+
+PROMPT 12
+Student Portal
+Create a Student Portal for DARUL HIKAM01.
+
+Students should be able to view their profiles, learning levels, Qur'an progress, attendance records, examination results, announcements and authorized school information.
+
+Use secure authentication and simple navigation.
+
+
+
+========================================================================
+
+
+
+PROMPT 13
+Teacher Management
+Create a Teacher Management System.
+
+Include teacher registration, profile, photograph, contact information, qualifications, assigned classes, subjects, assigned learning levels, attendance and employment status.
+
+Allow administrators to manage teacher records.
+
+
+
+========================================================================
+
+
+
+PROMPT 14
+Staff Management
+Create a Staff Management System for DARUL HIKAM01.
+
+Include staff registration, job title, department, contact details, responsibilities, assigned permissions and employment status.
+
+Provide role-based access control.
+
+
+
+========================================================================
+
+
+
+PROMPT 15
+User Roles and Permissions
+Create a User Roles and Permissions Management System.
+
+Support Super Administrator, Administrator, Teacher, Student and Parent/Guardian accounts.
+
+Allow authorized administrators to control permissions for viewing, creating, editing, approving and deleting records.
+
+Protect sensitive information and maintain activity logs.
+
+
+
+========================================================================
+
+
+
+PROMPT 16
+Qur'an Learning Levels
+Create the six official DARUL HIKAM01 Qur'an learning stages and show their learning objectives:
+1. Huruuful Hikmah — Arabic letters only.
+2. Raubhatul Hikmah — target up to Juz 2.
+3. Miftaahul Hikmah — target up to Juz 10.
+4. Baabul Hikmah — target up to Juz 20.
+5. Baitul Hikmah — milestone value 40; unit pending Administrator confirmation. Do not label it Juz 40.
+6. Daarul Hikmah — milestone value 60; unit pending Administrator confirmation. Do not label it Juz 60.
+Make stage descriptions and confirmed targets editable by authorized Administrators. Preserve each student's previous stage history.
+
+
+
+========================================================================
+
+
+
+PROMPT 17
+Qur'an Reading Progress
+Create a Qur'an Reading Progress Tracking System.
+
+Allow teachers to record each student's Surah, Ayah, page, Juz, reading date, reading quality and teacher comments.
+
+Display individual student progress over time.
+
+
+
+========================================================================
+
+
+
+PROMPT 18
+Qur'an Memorization (Hifz)
+Create a Qur'an Memorization (Hifz) Management System.
+
+Record memorized Surahs, Ayahs, Juz, memorization dates, teacher assessments and revision status.
+
+Display memorization progress for each student.
+
+
+
+========================================================================
+
+
+
+PROMPT 19
+Qur'an Revision (Muraja'ah)
+Create a Qur'an Revision (Muraja'ah) Tracking System.
+
+Allow teachers to record revision assignments, completed portions, revision dates, mistakes, performance and teacher feedback.
+
+Provide progress reports.
+
+
+
+========================================================================
+
+
+
+PROMPT 20
+Khatmul Qur'an Management
+Create the Khatmul Qur'an management system. Record completion only after an authorized teacher verifies the student's completion of the full Qur'an. Store completion date, supervising teacher, verification status, review notes, certificate number and approved certificate details. Do not automatically charge a Khatmul fee; the proposed ₦50,000 policy remains under review and disabled until formally approved.
+
+
+
+========================================================================
+
+
+
+PROMPT 21
+Class Management
+Create a Class Management System for DARUL HIKAM01.
+
+Allow administrators to create classes, assign class names, learning levels, teachers, students, capacity and academic sessions.
+
+Provide class lists and student counts.
+
+
+
+========================================================================
+
+
+
+PROMPT 22
+Subject Management
+Create a Subject Management System.
+
+Allow administrators to create, edit and organize examination subjects, assign subjects to classes and assign responsible teachers.
+
+Support Qur'an studies and other approved Islamic educational subjects.
+
+
+
+========================================================================
+
+
+
+PROMPT 23
+Teacher Assignment
+Create a Teacher Assignment System.
+
+Allow administrators to assign teachers to classes, subjects and Qur'an learning levels.
+
+Prevent unauthorized assignment changes.
+
+
+
+========================================================================
+
+
+
+PROMPT 24
+School Timetable
+Create the DARUL HIKAM01 timetable and attendance-session schedule using Africa/Lagos time.
+Monday, Tuesday and Wednesday:
+- After Fajr until 09:00.
+- 12:00 until 15:00.
+Thursday and Friday:
+- Morning attendance only; let the Administrator configure the exact end time.
+Saturday and Sunday:
+- After Fajr until 12:30.
+- Never create a weekend attendance session after 12:30.
+The Fajr start must be configurable; do not hardcode a fixed Fajr clock time. Allow authorized holiday and exceptional-closure settings.
+
+
+
+========================================================================
+
+
+
+PROMPT 25
+Daily Student Attendance
+Create a Daily Student Attendance Management System.
+
+Include Present, Absent, Late and Excused statuses.
+
+Allow teachers to mark attendance, administrators to review records and parents to view authorized attendance information.
+
+Provide daily, weekly and monthly attendance reports.
+
+
+
+========================================================================
+
+
+
+PROMPT 26
+Attendance History and Reports
+Create an Attendance History and Reporting Dashboard.
+
+Display student attendance percentage, absence records, late arrivals, attendance trends and class attendance summaries.
+
+Include date filters and printable reports.
+
+
+
+========================================================================
+
+
+
+PROMPT 27
+School Fees Management
+Create the DARUL HIKAM01 School Fees Management System.
+Confirmed fees:
+- Monthly school fee: ₦1,000, payable at the end of each month.
+- Annual end-of-year fee: ₦1,000, payable at the end of the year.
+Track invoices, payments, due periods, balances, arrears and receipts using real confirmed transactions only.
+Returning-student arrears must list the applicable unpaid periods and require authorized review. Do not automatically charge the proposed ₦50,000 Khatmul Qur'an fee; its policy is still under review and must remain disabled until formally approved.
+
+
+
+========================================================================
+
+
+
+PROMPT 28
+Monthly Fees Collection
+Create the monthly fee collection workflow for DARUL HIKAM01.
+- Standard monthly fee: ₦1,000.
+- Record the specific fee month, student ID, amount, payment date, payment method/reference and receiving officer.
+- Prevent duplicate payment posting for the same student and fee period.
+- Issue a receipt only after the payment has been successfully recorded and confirmed by the database.
+- Require permission checks and preserve a complete audit trail for corrections.
+
+
+
+========================================================================
+
+
+
+PROMPT 29
+Annual Fees Management
+Create the annual end-of-year fee management workflow for DARUL HIKAM01.
+- Confirmed annual fee: ₦1,000 per applicable school year.
+- Record academic year, student ID, amount, payment date, payment reference, receiving officer and receipt number.
+- Show unpaid annual balances clearly.
+- Prevent duplicate payment posting for the same student and academic year unless an authorized correction/reversal is recorded.
+
+
+
+========================================================================
+
+
+
+PROMPT 30
+Student Payment History
+Create a Student Payment History page.
+
+Display all monthly and annual payments, payment dates, amounts, receipts, outstanding fees and arrears.
+
+Allow parents to view only their verified children's payment information.
+
+
+
+========================================================================
+
+
+
+PROMPT 31
+Outstanding Fees and Arrears
+Create an outstanding-fees and arrears management system.
+Track unpaid monthly fees of ₦1,000 and annual fees of ₦1,000 for applicable enrollment periods.
+For returning students, show every outstanding month/year, the calculation and the source of the balance. Do not bill periods outside the student's applicable enrollment period without an approved policy. Require Administrator review before finalizing disputed or adjusted arrears.
+
+
+
+========================================================================
+
+
+
+PROMPT 32
+Payment Receipt Generator
+Create a Professional Payment Receipt Generator.
+
+Each receipt should include DARUL HIKAM01 logo, school name, receipt number, student name, Student ID, payment type, amount, payment date, academic year and authorized receiving officer.
+
+Generate printable and downloadable receipts.
+
+
+
+========================================================================
+
+
+
+PROMPT 33
+Payment Correction and Refunds
+Create a payment correction and refund workflow.
+Never silently edit or delete a posted transaction. Keep the original payment and create an adjustment, reversal or refund record linked to it.
+Record original amount, corrected amount, reason, requested by, approved by, timestamps and audit history. Require the appropriate Administrator permission. Do not create a receipt for a payment that has not been confirmed.
+
+
+
+========================================================================
+
+
+
+PROMPT 34
+School Finance Dashboard
+Create a School Finance Dashboard.
+
+Display total collections, monthly revenue, annual fees, outstanding balances, payment summaries and financial trends.
+
+Allow administrators to filter reports by date, class, student and branch.
+
+
+
+========================================================================
+
+
+
+PROMPT 35
+Examination Management
+Create an Examination Management System for DARUL HIKAM01.
+
+Allow administrators to create examinations, examination names, academic sessions, dates, classes, subjects and assigned teachers.
+
+
+
+========================================================================
+
+
+
+PROMPT 36
+Examination Grading System
+Create an Examination Grading System.
+
+Allow administrators to configure grading scales, score ranges, grades, remarks and pass marks.
+
+Support different examination formats.
+
+
+
+========================================================================
+
+
+
+PROMPT 37
+Student Results Management
+Create a Student Examination Results Management System.
+
+Allow authorized teachers to enter scores, calculate totals, assign grades and submit results for administrator approval.
+
+Maintain examination history.
+
+
+
+========================================================================
+
+
+
+PROMPT 38
+Student Report Card
+Create a Professional Student Report Card Generator.
+
+Include student name, Student ID, class, learning level, examination session, subject scores, grades, teacher comments, attendance summary and administrator remarks.
+
+Provide printable report cards.
+
+
+
+========================================================================
+
+
+
+PROMPT 39
+Certificate Generation
+Create a Certificate Generation System for DARUL HIKAM01.
+
+Generate professional certificates for approved Qur'an learning achievements and Khatmul Qur'an completion.
+
+Include certificate number, student name, Student ID, achievement, completion date, official signatures and school stamp.
+
+
+
+========================================================================
+
+
+
+PROMPT 40
+School Announcements
+Create a School Announcements Management System.
+
+Allow administrators to publish announcements, school news, academic updates, holiday notices, resumption dates and important messages.
+
+Support text and images.
+
+
+
+========================================================================
+
+
+
+PROMPT 41
+Push Notifications
+Create an in-app notification system for authorized teachers, students and parents. Support attendance alerts, fee reminders, examination updates, published results and announcements. Respect notification preferences and role/parent-child access boundaries. Mark push, SMS, email or WhatsApp delivery as unavailable until the required provider and credentials are configured and tested.
+
+
+
+========================================================================
+
+
+
+PROMPT 42
+School Messaging
+Create a private school messaging and communication module for authorized parents, teachers and Administrators. Include sender identity, recipient permissions, timestamps, message history, unread status and moderation/reporting controls. Parents must only message or view information about their verified linked children. Keep external messaging integrations disabled until configured.
+
+
+
+========================================================================
+
+
+
+PROMPT 43
+Reports and Analytics
+Create a School Reports and Analytics Dashboard.
+
+Display student statistics, teacher statistics, attendance summaries, Qur'an learning progress, financial summaries and examination performance.
+
+Allow administrators to generate printable reports.
+
+
+
+========================================================================
+
+
+
+PROMPT 44
+School Gallery
+Create a School Gallery for DARUL HIKAM01.
+
+Display approved school activities, Qur'an learning sessions, educational events, certificates and school celebrations.
+
+Use a clean image gallery with captions.
+
+
+
+========================================================================
+
+
+
+PROMPT 45
+School Calendar and Events
+Create a school calendar and events management system for DARUL HIKAM01.
+Include academic dates, examinations, Ramadan activities, school resumption dates and other approved school events.
+Configure Eid al-Fitr holiday as 3 days and Eid al-Adha holiday as 3 days. Allow authorized Administrators to edit holiday dates and other school closures. Do not assume future Hijri dates without an approved calendar date.
+
+
+
+========================================================================
+
+
+
+PROMPT 46
+Contact and Support
+Create a Contact and Support page for DARUL HIKAM01.
+
+Include school address, phone number, email address, location, contact form and official communication channels.
+
+Use a professional and accessible layout.
+
+
+
+========================================================================
+
+
+
+PROMPT 47
+Multiple Branch Management
+Create a Multiple School Branch Management System.
+
+Allow Super Administrators to create and manage school branches, assign administrators, register students, assign teachers and generate branch-specific reports.
+
+Keep permanent Student IDs globally unique across all branches.
+
+
+
+========================================================================
+
+
+
+PROMPT 48
+Authentication and Account Recovery
+Create secure email-and-password authentication and account recovery.
+Support session restoration, password reset, account activation/deactivation and role-based permissions.
+Initial roles: Super Administrator, Administrator, Teacher, Student, Parent/Guardian. Let authorized Administrators assign granular permissions.
+Enforce access restrictions in the database as well as the interface. Never put privileged backend keys or passwords in the Android app.
+
+
+
+========================================================================
+
+
+
+PROMPT 49
+Database Backup and Audit
+Create a School Database Backup and Audit Management System.
+
+Maintain activity logs for important actions, payment corrections, student record changes, account permissions and administrative operations.
+
+Support secure backup and recovery procedures.
+
+
+
+========================================================================
+
+
+
+PROMPT 50
+Offline Mode and Safe Synchronization
+Create offline-first support for the native DARUL HIKAM01 Android app.
+Use Room for limited local caching and WorkManager (or an equivalent reliable Android mechanism) for background synchronization.
+Allow authorized offline viewing of previously cached records and queue approved low-risk actions such as attendance and Qur'an learning logs with unique operation IDs.
+Do not confirm or issue payments/receipts offline. Financial posting must require online database confirmation.
+Display connection state, queued operations, last sync time and errors. Prevent duplicate operations, preserve server data and provide authorized conflict resolution. Never cache passwords or privileged keys.

@@ -1,0 +1,945 @@
+Wannan ba prompt na homepage kawai ba ne. Umarnin zai jagoranci Google AI Studio wajen gina cikakken tsarin makaranta mai aiki, tare da database, login, student registration, attendance, fees, examinations da sauran sassa.
+
+![Quran logo design Vectors - Download Free High-Quality Vectors | Magnific (formerly Freepik)](https://images.openai.com/static-rsc-4/7E6UuAVR9YgARjsQo0NOINGkZ76GipS3XLPrMD1cvzhSOFEXHR83d-b2QGQ6FGQ2bA_Dw1il53g5TocFsu1foq4Sx8FBSF0_aZsr-O_Akr-s-8ASiSheTYGkbd4ebX8_8Ldio_kRIoL4ys8uyIp9GkW9bpLnA59jCJwTMLkzH-q_7OfxjFz9eCwePeif463T?purpose=fullsize)
+
+DARUL HIKAM01
+
+Complete School Management System
+
+Master Build Prompt v1.0
+
+| Abin da ake ginawa | Fasali                      |
+| ------------------ | --------------------------- |
+| Platform           | Web App + Mobile Responsive |
+| Development        | Google AI Studio Build Mode |
+| Frontend           | React + TypeScript          |
+| Database           | Supabase PostgreSQL         |
+| Authentication     | Supabase Auth               |
+| Storage            | Supabase Storage            |
+| Offline            | IndexedDB + Sync            |
+| Languages          | English + Hausa             |
+| Design             | Green, Gold, White, Cream   |
+| Architecture       | Multi-branch ready          |
+
+### 1\. COMPLETE MASTER PROMPT
+
+Ka kwafi dukkan prompt ɗin da ke cikin akwatin nan, ka liƙa shi a Google AI Studio → Build.
+
+# MASTER APPLICATION DEVELOPMENT PROMPT
+## DARUL HIKAM01 – COMPLETE QUR'AN SCHOOL MANAGEMENT SYSTEM
+### Version 1.0
+
+Act as a Senior Full-Stack Software Engineer, System Architect, Database Engineer, UI/UX Designer, Cybersecurity Specialist, and Quality Assurance Engineer.
+
+Your task is to DESIGN, DEVELOP, IMPLEMENT, AND TEST a complete production-oriented School Management System for DARUL HIKAM01.
+
+IMPORTANT:
+Do not create only a landing page, dashboard mockup, or static prototype. Build a functional, database-connected application with real authentication, CRUD operations, authorization, validation, data relationships, and working user workflows.
+
+Do not silently remove, simplify, or ignore any requirement.
+
+==================================================
+1. SCHOOL IDENTITY
+==================================================
+
+Official Name: DARUL HIKAM01
+Arabic Name: دار الحكم
+Institution Type: Centre for Qur'an and Islamic Education
+Country: Nigeria
+State: Adamawa State
+LGA: Yola South
+Location: Damare, Yola, Adamawa, Nigeria.
+
+School Branding:
+- Primary Green
+- Gold
+- White
+- Cream
+
+Design philosophy:
+- Professional Islamic educational identity.
+- Modern, clean, elegant interface.
+- Clear Arabic typography.
+- Accessible navigation.
+- Mobile-first responsive design.
+- Consistent branding throughout the application.
+
+Use the school name and official logo consistently.
+
+==================================================
+2. APPLICATION ARCHITECTURE
+==================================================
+
+Build a complete full-stack application.
+
+Recommended technologies:
+
+Frontend:
+- React
+- TypeScript
+- Modern responsive CSS
+- Reusable component architecture
+
+Backend and database:
+- Supabase PostgreSQL
+- Supabase Authentication
+- Supabase Storage
+- Supabase Row Level Security (RLS)
+- Secure server-side functions where necessary.
+
+Offline capabilities:
+- IndexedDB
+- Service Worker
+- Offline data caching
+- Background synchronization when connectivity returns.
+
+Requirements:
+- Online and offline operation.
+- Reliable database synchronization.
+- Avoid duplicate records during synchronization.
+- Conflict detection and resolution.
+- Clear sync status indicators.
+
+Do not expose secret keys in frontend code.
+
+==================================================
+3. USER ROLES AND ACCESS CONTROL
+==================================================
+
+Create a secure role-based access control system.
+
+Primary roles:
+
+1. Super Administrator
+2. Administrator
+3. Academic Manager
+4. Teacher
+5. Accountant
+6. Registrar
+7. Parent/Guardian
+8. Student
+
+The Administrator must be able to:
+- Create staff accounts.
+- Assign staff roles.
+- Change permissions.
+- Suspend or reactivate accounts.
+- Control access to individual modules.
+- Manage branches.
+- Review audit logs.
+
+Every user must only access information authorized for their role.
+
+Parents must only access their linked children's records.
+
+Students must only access their own permitted academic information.
+
+Use database-level authorization, not just frontend visibility.
+
+==================================================
+4. AUTHENTICATION AND SECURITY
+==================================================
+
+Implement:
+- Email and password registration.
+- Secure login.
+- Logout.
+- Password reset.
+- Session management.
+- Protected routes.
+- Role-based redirects.
+- Account activation and suspension.
+- Device/session management.
+
+The Administrator should be able to manage approved devices.
+
+Never allow public administrator registration.
+
+Create a secure initial administrator onboarding process.
+
+==================================================
+5. MAIN DASHBOARD
+==================================================
+
+Create a professional dashboard with:
+
+- Total students.
+- Active students.
+- New registrations.
+- Total teachers.
+- Attendance summary.
+- Monthly fee collection.
+- Outstanding payments.
+- Annual fee collection.
+- Examination statistics.
+- Recent announcements.
+- Recent activities.
+- Branch statistics.
+
+Use interactive charts and statistics.
+
+Dashboard information must come from the database.
+
+Include loading, empty, and error states.
+
+==================================================
+6. STUDENT REGISTRATION
+==================================================
+
+Create a complete student registration module.
+
+Student information:
+
+- Permanent Student ID.
+- Registration Number.
+- Full Name.
+- Date of Birth.
+- Gender.
+- Photograph.
+- Address.
+- Parent/Guardian information.
+- Phone number.
+- Emergency contact.
+- Admission date.
+- Admission year.
+- Branch.
+- Class.
+- Qur'an learning level.
+- Student status.
+
+Permanent Student ID format:
+
+DH-000001
+
+Rules:
+- Globally unique.
+- Automatically generated.
+- Never changes.
+- Remains the same after branch transfer.
+- Never reused after student withdrawal.
+
+Student ID cards must display:
+- DARUL HIKAM01.
+- Student photograph.
+- Student full name.
+- Permanent Student ID.
+- Admission year.
+- Branch.
+
+Implement:
+- New student registration.
+- Edit student details.
+- Student profile.
+- Student transfer.
+- Student withdrawal.
+- Student reactivation.
+- Student search.
+- Student filtering.
+- Student records export.
+- Printable student ID cards.
+
+Do not invent a registration-number format. Make it administrator-configurable.
+
+==================================================
+7. PARENT AND GUARDIAN PORTAL
+==================================================
+
+Create a separate parent/guardian portal.
+
+Parents can:
+- View linked children.
+- View attendance.
+- View academic progress.
+- View examination results.
+- View payment history.
+- View outstanding fees.
+- Receive announcements.
+- Download available reports.
+- Update permitted contact information.
+
+One guardian may have multiple linked students.
+
+A parent must never access another family's records.
+
+==================================================
+8. QUR'AN LEARNING LEVELS
+==================================================
+
+Create the following official learning levels:
+
+1. Huruuful Hikmah
+   - Learning Arabic letters only.
+
+2. Raubhatul Hikmah
+   - Qur'an learning up to Juz'i 2.
+
+3. Miftaahul Hikmah
+   - Qur'an learning up to Juz'i 10.
+
+4. Baabul Hikmah
+   - Qur'an learning up to Juz'i 20.
+
+5. Baitul Hikmah
+   - Configurable advanced learning target.
+   - Existing school target requires administrator verification.
+
+6. Daarul Hikmah
+   - Configurable advanced learning target.
+   - Existing school target requires administrator verification.
+
+Make levels editable by authorized administrators.
+
+Record:
+- Current level.
+- Previous level.
+- Progress.
+- Qur'an memorization.
+- Reading assessment.
+- Teacher remarks.
+- Promotion history.
+- Completion status.
+
+Do not automatically promote students without authorized approval.
+
+==================================================
+9. CLASS AND BRANCH MANAGEMENT
+==================================================
+
+Create a flexible academic structure.
+
+Features:
+- Create branches.
+- Edit branches.
+- Create classes.
+- Assign teachers.
+- Assign students.
+- Manage class capacity.
+- Transfer students.
+- View class lists.
+- Manage academic sessions.
+
+The system must support future branches.
+
+Permanent student IDs must remain globally unique across all branches.
+
+==================================================
+10. ATTENDANCE MANAGEMENT
+==================================================
+
+Build a complete attendance system.
+
+Attendance statuses:
+- Present.
+- Absent.
+- Late.
+- Excused.
+
+Official timetable:
+
+Monday, Tuesday, Wednesday:
+- Morning: After Fajr – 09:00.
+- Afternoon: 12:00 – 15:00.
+
+Thursday and Friday:
+- Morning attendance only.
+
+Saturday and Sunday:
+- After Fajr – 12:30.
+
+Rules:
+- No attendance session after 12:30 on Saturday and Sunday.
+- Allow administrators to configure exact session times.
+- Support attendance corrections.
+- Record who made each correction.
+- Keep historical attendance records.
+- Generate daily, weekly, monthly, and annual reports.
+
+Create attendance summaries for students, classes, teachers, and branches.
+
+==================================================
+11. SCHOOL FEES AND FINANCIAL MANAGEMENT
+==================================================
+
+Official fee structure:
+
+Monthly School Fee:
+₦1,000 per month.
+
+Annual End-of-Year Fee:
+₦1,000 per year.
+
+Khatmul Qur'an Completion Fee:
+Previously proposed as ₦50,000.
+This policy is UNDER REVIEW.
+
+IMPORTANT:
+Do not automatically enforce the Khatmul Qur'an fee until the Administrator approves the final policy.
+
+Payment requirements:
+
+- Student fee accounts.
+- Monthly invoices.
+- Annual invoices.
+- Payment registration.
+- Payment receipts.
+- Outstanding balances.
+- Arrears management.
+- Payment history.
+- Payment corrections.
+- Refund records.
+- Financial reports.
+
+Payment rules:
+
+- Support month-end payments.
+- Support end-of-year payments.
+- Returning students with outstanding arrears must retain their unpaid balances.
+- Never erase historical transactions.
+- Corrections must generate an audit record.
+- Prevent duplicate payment entries.
+- Allow authorized administrators to approve financial corrections.
+
+Do not claim a payment was received unless it has been recorded and verified.
+
+Do not assume an online payment gateway has been connected.
+
+==================================================
+12. EXAMINATION AND RESULTS
+==================================================
+
+Create a complete examination module.
+
+Features:
+- Create examinations.
+- Manage subjects.
+- Assign subjects to classes.
+- Set grading systems.
+- Enter marks.
+- Edit marks with authorization.
+- Calculate totals.
+- Calculate averages.
+- Generate grades.
+- Generate positions where configured.
+- Teacher remarks.
+- Publish results.
+- Print report cards.
+- Parent result access.
+
+The Administrator must manage:
+- Subjects.
+- Grading scales.
+- Examination types.
+- Academic sessions.
+- Result publication permissions.
+
+Use configurable grading rules instead of hardcoding an unapproved grading scale.
+
+==================================================
+13. QUR'AN STUDENT PROGRESS
+==================================================
+
+Create a specialized Qur'an progress tracking module.
+
+Track:
+- Surah.
+- Juz.
+- Ayah range.
+- Reading progress.
+- Memorization progress.
+- Revision progress.
+- Tajweed assessment.
+- Teacher comments.
+- Assessment dates.
+
+Allow teachers to record student progress.
+
+Generate individual Qur'an progress reports.
+
+==================================================
+14. ANNOUNCEMENTS AND NOTIFICATIONS
+==================================================
+
+Create a notification system for:
+
+- School announcements.
+- Registration announcements.
+- Attendance alerts.
+- Fee reminders.
+- Examination announcements.
+- Examination results.
+- Holiday announcements.
+- Resumption announcements.
+
+Support:
+- In-app notifications.
+- Read/unread status.
+- Notification history.
+- Role-specific announcements.
+
+Prepare an extensible architecture for future email, SMS, and WhatsApp integrations.
+
+Do not simulate external messages as successfully delivered.
+
+==================================================
+15. SCHOOL CALENDAR AND HOLIDAYS
+==================================================
+
+Create a school calendar.
+
+Support:
+- Academic calendar.
+- School events.
+- Examinations.
+- Holidays.
+- Resumption dates.
+- Special Islamic occasions.
+
+Official Eid holiday policy:
+- Eid al-Fitr: 3 days.
+- Eid al-Adha: 3 days.
+
+Allow authorized administrators to manage additional holidays.
+
+Use Gregorian dates as the primary database date format.
+
+Provide optional Hijri date display.
+
+==================================================
+16. STAFF MANAGEMENT
+==================================================
+
+Create staff profiles.
+
+Fields:
+- Full name.
+- Photograph.
+- Email.
+- Phone.
+- Role.
+- Branch.
+- Employment date.
+- Assigned classes.
+- Account status.
+
+Features:
+- Add staff.
+- Edit staff.
+- Assign permissions.
+- Manage teacher assignments.
+- Suspend staff.
+- View staff activity.
+
+==================================================
+17. REPORTS AND DOCUMENTS
+==================================================
+
+Generate printable and downloadable:
+
+- Student lists.
+- Registration reports.
+- Attendance reports.
+- Financial reports.
+- Outstanding fee reports.
+- Examination results.
+- Qur'an progress reports.
+- Staff reports.
+- Branch reports.
+- Student ID cards.
+- Payment receipts.
+
+Support PDF and CSV export where appropriate.
+
+Use the official DARUL HIKAM01 identity on documents.
+
+==================================================
+18. ADMINISTRATION SETTINGS
+==================================================
+
+Build a comprehensive settings module.
+
+The Administrator can configure:
+
+- School profile.
+- Logo.
+- School address.
+- Branches.
+- Academic years.
+- Classes.
+- Learning levels.
+- Attendance timetable.
+- Fee structure.
+- Examination subjects.
+- Grading scales.
+- User roles.
+- Permissions.
+- Notifications.
+- Languages.
+- Date formats.
+- Hijri display.
+- Backup and data export.
+
+All important settings must be stored persistently.
+
+==================================================
+19. DATABASE DESIGN
+==================================================
+
+Create a normalized relational PostgreSQL database.
+
+Include appropriate tables for:
+
+- profiles
+- user_roles
+- role_permissions
+- branches
+- academic_sessions
+- students
+- student_guardians
+- guardians
+- classes
+- class_enrollments
+- learning_levels
+- student_level_history
+- teachers
+- subjects
+- examinations
+- examination_marks
+- grading_scales
+- attendance_sessions
+- attendance_records
+- fee_types
+- student_fee_accounts
+- invoices
+- payments
+- payment_adjustments
+- qur'an_progress_records
+- announcements
+- notifications
+- school_events
+- approved_devices
+- audit_logs
+- application_settings
+
+Use:
+- Primary keys.
+- Foreign keys.
+- Unique constraints.
+- Appropriate indexes.
+- Created and updated timestamps.
+- Soft deletion where appropriate.
+- Transaction-safe financial operations.
+
+Use Supabase Row Level Security.
+
+Protect student and guardian information.
+
+Keep authentication identity separate from application profile records.
+
+Create database migrations and seed scripts.
+
+Do not use fake production credentials.
+
+==================================================
+20. USER INTERFACE AND NAVIGATION
+==================================================
+
+Create a professional responsive interface.
+
+Desktop:
+- Sidebar navigation.
+- Top navigation.
+- Dashboard cards.
+- Data tables.
+- Search and filters.
+
+Mobile:
+- Collapsible navigation.
+- Mobile-friendly forms.
+- Responsive cards.
+- Touch-friendly controls.
+- Bottom navigation where appropriate.
+
+Main navigation:
+
+1. Dashboard
+2. Students
+3. Registration
+4. Parents
+5. Classes
+6. Qur'an Levels
+7. Attendance
+8. Fees & Payments
+9. Examinations
+10. Qur'an Progress
+11. Staff
+12. Announcements
+13. Calendar
+14. Reports
+15. Settings
+
+Show menu items according to user permissions.
+
+Provide English and Hausa language support.
+
+==================================================
+21. DATA PROTECTION AND AUDIT
+==================================================
+
+Implement strict data protection.
+
+Requirements:
+- Supabase RLS.
+- Server-side permission checks.
+- Secure authentication.
+- Input validation.
+- Protection against unauthorized access.
+- Audit logs.
+- Secure file access.
+- Data backup guidance.
+- Financial transaction history.
+- Guardian/student privacy.
+
+Never expose private student records publicly.
+
+Never store passwords in application tables.
+
+Never expose service-role keys in browser code.
+
+==================================================
+22. PERFORMANCE AND ACCESSIBILITY
+==================================================
+
+Implement:
+- Responsive design.
+- Efficient database queries.
+- Pagination.
+- Search and filters.
+- Loading indicators.
+- Error handling.
+- Empty states.
+- Form validation.
+- Accessible labels.
+- Keyboard navigation.
+- Clear confirmation dialogs.
+- Consistent error messages.
+
+==================================================
+23. DEVELOPMENT PHASES
+==================================================
+
+Build this application in the following phases.
+
+PHASE 1 – FOUNDATION
+- Project structure.
+- Branding.
+- Navigation.
+- Authentication.
+- Database connection.
+- Role management.
+- Security.
+
+PHASE 2 – SCHOOL MANAGEMENT
+- Student registration.
+- Student profiles.
+- Parent portal.
+- Classes.
+- Branches.
+- Learning levels.
+
+PHASE 3 – ACADEMIC MANAGEMENT
+- Attendance.
+- Qur'an progress.
+- Examination.
+- Results.
+- Report cards.
+
+PHASE 4 – FINANCIAL MANAGEMENT
+- Fee types.
+- Invoices.
+- Payments.
+- Arrears.
+- Receipts.
+- Financial reports.
+
+PHASE 5 – COMMUNICATION
+- Announcements.
+- Notifications.
+- School calendar.
+- Parent communication.
+
+PHASE 6 – OFFLINE AND ADVANCED FEATURES
+- IndexedDB.
+- Offline registration where permitted.
+- Offline attendance.
+- Synchronization.
+- Conflict handling.
+- Device management.
+
+PHASE 7 – TESTING AND DEPLOYMENT
+- Security testing.
+- Database testing.
+- User workflow testing.
+- Mobile testing.
+- Desktop testing.
+- Performance optimization.
+- Deployment preparation.
+
+==================================================
+24. TESTING AND ACCEPTANCE CRITERIA
+==================================================
+
+Do not consider the application complete until:
+
+1. Authentication works.
+2. User roles and permissions work.
+3. Student registration saves to the database.
+4. Permanent Student IDs are unique.
+5. Parent-child relationships work.
+6. Student attendance is recorded correctly.
+7. Fee calculations are accurate.
+8. Payment corrections are audited.
+9. Examination results are stored correctly.
+10. Qur'an progress can be recorded.
+11. Reports can be generated.
+12. Unauthorized access is blocked.
+13. Offline changes synchronize safely.
+14. Mobile and desktop layouts work.
+15. Loading, error, and empty states work.
+
+Test every major workflow using sample data.
+
+Never use real student personal information as demo data.
+
+==================================================
+25. FINAL DEVELOPMENT INSTRUCTIONS
+==================================================
+
+Start by analyzing all requirements.
+
+Then:
+
+1. Produce the application architecture.
+2. Produce the database relationship plan.
+3. Create the complete project structure.
+4. Implement the frontend.
+5. Implement backend integrations.
+6. Implement database migrations.
+7. Implement authentication and authorization.
+8. Implement all required modules.
+9. Test the application.
+10. Fix errors before proceeding.
+
+IMPORTANT DEVELOPMENT RULES:
+
+- Do not create a static-only interface.
+- Do not use buttons that do nothing.
+- Do not create fake payment functionality.
+- Do not invent unapproved school policies.
+- Do not silently omit modules.
+- Do not expose API keys.
+- Do not bypass database security.
+- Do not overwrite existing working features when adding new modules.
+- Keep the project maintainable and modular.
+
+If a requirement cannot be completed because credentials or external configuration are missing, implement the necessary integration structure and explain the exact setup required.
+
+For large tasks, complete one development phase at a time while preserving the entire project architecture.
+
+At the end of each phase, provide:
+- Completed features.
+- Files created or modified.
+- Database changes.
+- Required configuration.
+- Outstanding tasks.
+- Tests performed.
+- Next implementation phase.
+
+FINAL GOAL:
+
+Deliver a professional, secure, scalable, bilingual, online-and-offline Qur'an School Management System for DARUL HIKAM01, ready for administrator configuration, real student registration, academic management, financial management, and future branch expansion.
+
+Begin with PHASE 1 and continue systematically without discarding any requirement.
+
+### 2\. Yadda za ka fara amfani da prompt ɗin
+
+![Vibe Code with Gemini in Google AI Studio  |  Google Codelabs](https://images.openai.com/static-rsc-4/eTdTK-pE9hc2fQLSy-CKwHKCVQk-5AOYDKatGFvOGDQ71loSMtA145Hpwe7jHaowTOi670YnHVSZ_FLlsBeVvs90X7vuzI7res7aDYOE6WlLYdEi7C0KPcpgyfn1yaS3yY5ARx7hyy0zrZN1x5kRQuxrAHMNPlx7MZ63_LlF8tI4jUdM-yq1mM-7KDAi6kK-?purpose=fullsize)
+
+Mataki na 1 – Buɗe Google AI Studio
+
+Je zuwa [Google AI Studio](https://aistudio.google.com/?utm_source=chatgpt.com) sannan ka zaɓi Build.
+
+![How to build your own resume reviewer with Google AI Studio in minutes](https://images.openai.com/static-rsc-4/aeGi40kG0qRmdnNSx3dukcQnw2THDO7awSJBf_Xc-H10JGwRCZpmfyTaTyHtk-Qtr6ftCqZagzWDs9R2IbneX1-fLMber9gfrMh5yMbuspNBGgO0sox-uBFRnm1Qky2mBInyouA7TzHFJzovlLmm9Psx6KQEM84_73gLqNxsJNim2mTRhmEVfMnHj6uKjWXO?purpose=fullsize)
+
+Mataki na 2 – Liƙa Master Prompt
+
+Ka kwafi prompt ɗin gaba ɗaya ka liƙa a wurin rubuta umarni.
+
+![Deploy from AI Studio to Cloud Run  |  Google Codelabs](https://images.openai.com/static-rsc-4/9wNJTklISVEVHgGyKF2DuDpHszn-QY-oJAKvfTx9Pb5mV0iSa3IcVTP94kaEc1KHezkAiCcTe5ICdf0Y03AFN_QOBnNzStYUA3Pjl-qzAmPGlHDVcquWx0dQwD23UowQnQblg2y0BM3MgOVC7KNqT8J0LOFftmcyCNFyKRw6dRb4ZwGuDrqC3Evf15P6Qd4v?purpose=fullsize)
+
+Mataki na 3 – Gina Phase 1
+
+Ka bar Google AI Studio ya fara gina tsarin farko, sannan ka gwada Preview.
+
+![Medium](https://images.openai.com/static-rsc-4/cqxM-iGUP0Gf8WiGG_ye5Vvh04DR9xF2nvjQo-hfDeOHYjm6RCGf_8vdhFVVNEVuKIvneGDre0fRDqgwpK6xXA7tAkT7g9EX-pfx8G6p6QEUUg3vThW8JLsNQDW1MHqAav4fIFQeESH81XOOJxx0K5VYxti6A92sfPOQ-2enYVcq5xNEpIP-TcZg754DG9PR?purpose=fullsize)
+
+Mataki na 4 – Haɗa Supabase
+
+Ka haɗa project ɗin da database, ka saita Authentication, RLS da Storage. Kada ka saka secret keys a frontend.
+
+### 3\. Umarnin da za ka riƙa ba Google AI Studio bayan Phase 1
+
+Kada ka nemi ya gina dukkan manyan sassa lokaci guda idan hakan zai sa ya tsallake wasu abubuwa. Ka yi amfani da waɗannan umarni a jere:
+
+Phase 1 – Foundation
+
+Gina tushen application da database.
+
+ Copy Phase 1 instruction
+
+Phase 2 – School Management
+
+Students, parents, classes and branches.
+
+ Copy Phase 2 instruction
+
+Phase 3 – Academic Management
+
+Attendance, examinations and Qur'an progress.
+
+ Copy Phase 3 instruction
+
+Phase 4 – Financial Management
+
+Fees, payments, arrears and receipts.
+
+ Copy Phase 4 instruction
+
+Phase 5–7 – Complete the System
+
+ Copy Phase 5–7 instruction
+
+### 4\. Muhimman abubuwan da za a kula da su
+
+Akwai wasu abubuwa da ba za a ɗauka sun kammala ba sai an tabbatar:
+
+* Supabase database da RLS suna aiki.
+
+* Administrator account yana da cikakken izini.
+
+* An tabbatar da tsarin registration number.
+
+* An tabbatar da target na Baitul Hikmah da Daarul Hikmah.
+
+* An amince da tsarin Khatmul Qur'an fee.
+
+* An gwada offline synchronization kafin amfani da ainihin bayanan ɗalibai.
+
+Shawara: Kada ka shigar da ainihin bayanan ɗalibai tukuna. Ka fara da demo data, ka gwada dukkan ayyuka, sannan ka fara amfani da shi a makaranta.
+
+### 5\. Matakin da za mu fara yanzu
+
+Recommended next step
+
+Mu fara da Phase 1 – Foundation, domin shi ne tushen dukkan tsarin DARUL HIKAM01.
+
+Ka buɗe Google AI Studio, ka liƙa Master Prompt ɗin, sannan ka dawo da screenshot ko sakon da ya nuna maka bayan ya fara gina application. Zan taimaka maka mu duba abin da ya gina, mu gyara kurakurai, sannan mu ci gaba da Phase 2 ba tare da lalata aikin Phase 1 ba.

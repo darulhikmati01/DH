@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="ha" dir="ltr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>DH 01 • DARUL HIKAM01</title>
+  <meta name="description" content="DH 01 — DARUL HIKAM01 Centre for Qur'an and Islamic Educations (@Darul Hikam 01)" />
+  <meta name="theme-color" content="#123D2B" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="DH 01" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./icons/icon-192.svg" />
+  <link rel="apple-touch-icon" href="./icons/icon-192.svg" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="top-bar">
+      <div class="brand-group">
+        <img class="brand-logo" src="./icons/icon-192.svg" alt="DH 01" />
+        <div>
+          <div class="brand-title">DH 01</div>
+          <div class="brand-sub" id="brandSub">Cibiyar Alƙur'ani da Ilimin Musulunci</div>
+        </div>
+      </div>
+      <div class="top-actions">
+        <select class="lang-select" id="langSelect" aria-label="Language">
+          <option value="ha">Hausa</option>
+          <option value="ar">العربية</option>
+          <option value="en">English</option>
+        </select>
+        <button class="icon-btn" id="themeToggle" type="button" aria-label="Theme">🌙</button>
+      </div>
+    </header>
+
+    <main class="content">
+      <section class="install-banner hidden" id="installBanner" role="region" aria-label="Install DH 01">
+        <div class="install-copy">
+          <strong id="installTitle">Sanya Manhajar DH 01</strong>
+          <span id="installDesc">Ajiye DH 01 a kan waya ko kwamfuta don buɗewa da sauri.</span>
+        </div>
+        <div class="top-actions">
+          <button class="btn btn-primary" id="installBtn" type="button">Sanya Manhaja</button>
+          <button class="btn btn-outline" id="dismissInstallBtn" type="button">Rufe</button>
+        </div>
+      </section>
+
+      <section class="hero-card">
+        <span class="hero-badge" id="heroBadge">Shafin Yanar Gizo • @Darul Hikam 01</span>
+        <h1 id="heroTitle">Assalamu Alaikum! Maraba da zuwa DH 01</h1>
+        <p id="heroDesc">Buɗe DH 01 kai tsaye ta Chrome, ajiye shi a allon waya, ko sauke sigar Android don cikakken amfani.</p>
+        <div class="hero-actions">
+          <a class="btn btn-gold" id="downloadApkBtn" href="https://ais-pre-5ln55r2oro5dcffysgenjw-594846657885.europe-west2.run.app" target="_blank" rel="noopener">Sauke Manhajar Android</a>
+          <button class="btn btn-primary" id="fullscreenBtn" type="button">Cikakken Allo</button>
+        </div>
+      </section>
+
+      <section class="card shared-preview hidden" id="sharedPreviewCard">
+        <h2 id="sharedTitle">Abun da aka Raba</h2>
+        <div class="feed-meta" id="sharedPreviewMeta">@Darul Hikam 01</div>
+        <h3 id="sharedPreviewTitle"></h3>
+        <a class="btn btn-primary" id="sharedOpenAppBtn" href="https://ais-pre-5ln55r2oro5dcffysgenjw-594846657885.europe-west2.run.app" target="_blank" rel="noopener">Buɗe a cikin DH 01</a>
+      </section>
+
+      <section class="card">
+        <h2 id="quickTitle">Ayyukan Gaggawa</h2>
+        <div class="quick-grid">
+          <a class="quick-tile" href="https://ais-pre-5ln55r2oro5dcffysgenjw-594846657885.europe-west2.run.app" target="_blank" rel="noopener">
+            <strong id="qClass">Ajujuwa</strong>
+            <small id="qClassSub">Darussa da ayyukan gida</small>
+          </a>
+          <a class="quick-tile" href="https://ais-pre-5ln55r2oro5dcffysgenjw-594846657885.europe-west2.run.app" target="_blank" rel="noopener">
+            <strong id="qMushaf">Mushaf</strong>
+            <small id="qMushafSub">Hafs da Warsh mai tajwidi</small>
+          </a>
+          <a class="quick-tile" href="https://ais-pre-5ln55r2oro5dcffysgenjw-594846657885.europe-west2.run.app" target="_blank" rel="noopener">
+            <strong id="qCommunity">Al'umma</strong>
+            <small id="qCommunitySub">Labarai, bidiyo da sanarwa</small>
+          </a>
+          <a class="quick-tile" href="https://ais-pre-5ln55r2oro5dcffysgenjw-594846657885.europe-west2.run.app" target="_blank" rel="noopener">
+            <strong id="qFees">Kuɗin Makaranta</strong>
+            <small id="qFeesSub">Biya da rasitai</small>
+          </a>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2 id="updatesTitle">Sabbin Sanarwa</h2>
+        <div id="noticesList"></div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <div id="embedNote">Wannan shafin yana aiki lafiya a kan Chrome, wayar hannu, da cikin Google Sites.</div>
+      <div>DH 01 • @Darul Hikam 01</div>
+    </footer>
+  </div>
+
+  <div class="modal-backdrop hidden" id="iosModal" role="dialog" aria-modal="true" aria-labelledby="iosTitle">
+    <div class="modal-card">
+      <h2 id="iosTitle">Sanya DH 01 a iPhone / Safari</h2>
+      <ol>
+        <li id="iosStep1">Danna alamar Raba (Share) a ƙasan Safari.</li>
+        <li id="iosStep2">Zaɓi 'Add to Home Screen'.</li>
+        <li id="iosStep3">Danna 'Add' don sanya alamar DH 01 a allon wayarka.</li>
+      </ol>
+      <button class="btn btn-primary" id="closeIosBtn" type="button">Rufe</button>
+    </div>
+  </div>
+
+  <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
+  <script src="./app.js"></script>
+</body>
+</html>
