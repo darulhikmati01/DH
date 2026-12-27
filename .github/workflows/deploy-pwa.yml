@@ -1,0 +1,58 @@
+name: Deploy DH01 PWA to Firebase Hosting
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "pwa/**"
+      - ".github/workflows/deploy-pwa.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dh01-pwa-hosting-deploy
+  cancel-in-progress: false
+
+jobs:
+  validate_and_deploy:
+    name: Validate & Deploy PWA
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Validate PWA syntax, JSON, and zero-exposure gate
+        run: |
+          set -e
+          for f in pwa/service-worker.js pwa/app.js pwa/workspace-ui.js pwa/firebase-client.js pwa/mushaf-data.js pwa/i18n.js pwa/quiz-data.js pwa/tts-assistant.js; do
+            test -s "$f"
+            node --check "$f"
+          done
+          node -e '
+            const fs = require("node:fs");
+            for (const j of ["pwa/firebase.json", "pwa/manifest.json", "pwa/.firebaserc"]) {
+              JSON.parse(fs.readFileSync(j, "utf8"));
+            }
+            const html = fs.readFileSync("pwa/index.html", "utf8");
+            const forbidden = ["Mushaf", "Ajujuwa", "Al\x27umma", "installBanner", "downloadApkBtn", "ownerCommandCard", "browserModal", "assistantModal"];
+            const leaks = forbidden.filter((t) => html.includes(t));
+            if (leaks.length) { throw new Error("Pre-login leak detected: " + leaks.join(", ")); }
+            console.log("DH01 PWA validation passed.");
+          '
+
+      - name: Deploy to Firebase Hosting (instant-start)
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_INSTANT_START }}
+          channelId: live
+          projectId: instant-start
+          entryPoint: pwa

@@ -3,8 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>DH 01 • DARUL HIKAM01</title>
-  <meta name="description" content="DH 01 — DARUL HIKAM01 Centre for Qur'an and Islamic Educations (@Darul Hikam 01)" />
+  <title>DH 01</title>
   <meta name="theme-color" content="#123D2B" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -17,12 +16,13 @@
 </head>
 <body>
   <div class="app-shell">
+    <!-- HARD ZERO-EXPOSURE TOP BAR (Pre-login: logo + title + language switcher ONLY) -->
     <header class="top-bar">
       <div class="brand-group">
         <img class="brand-logo" src="./icons/icon-192.svg" alt="DH 01" />
-        <div>
+        <div class="brand-text">
           <div class="brand-title">DH 01</div>
-          <div class="brand-sub" id="brandSub">Cibiyar Alƙur'ani da Ilimin Musulunci</div>
+          <div class="brand-sub hidden" id="brandSub"></div>
         </div>
       </div>
       <div class="top-actions">
@@ -31,86 +31,95 @@
           <option value="ar">العربية</option>
           <option value="en">English</option>
         </select>
-        <button class="icon-btn" id="themeToggle" type="button" aria-label="Theme">🌙</button>
+        <button class="icon-btn hidden" id="themeToggle" type="button" aria-label="Theme">🌙</button>
+        <button class="btn-header-logout hidden" id="headerLogoutBtn" type="button"></button>
       </div>
     </header>
 
     <main class="content">
-      <section class="install-banner hidden" id="installBanner" role="region" aria-label="Install DH 01">
-        <div class="install-copy">
-          <strong id="installTitle">Sanya Manhajar DH 01</strong>
-          <span id="installDesc">Ajiye DH 01 a kan waya ko kwamfuta don buɗewa da sauri.</span>
-        </div>
-        <div class="top-actions">
-          <button class="btn btn-primary" id="installBtn" type="button">Sanya Manhaja</button>
-          <button class="btn btn-outline" id="dismissInstallBtn" type="button">Rufe</button>
+      <!-- 1. HARD ZERO-EXPOSURE LOGIN WALL (ONLY screen rendered before auth) -->
+      <section id="authGateScreen" class="gate-screen" aria-label="DH 01">
+        <div class="card gate-form-card gate-locked-card">
+          <div class="gate-lock-head">
+            <div class="gate-lock-icon" aria-hidden="true">🔒</div>
+            <h1 id="gateTitle">Shiga DH 01</h1>
+            <p class="muted" id="gateSubtitle">Shigar da Imel, Lambar Makaranta da Kalmar Sirri.</p>
+          </div>
+          <div class="alert-box error hidden" id="loginErrorBox" role="alert"></div>
+          <form id="loginForm" class="stack-form" autocomplete="on">
+            <label class="field-label" for="loginEmail" id="gateEmailLabel">Imel *</label>
+            <input id="loginEmail" class="field" type="email" autocomplete="email" required placeholder="user@example.com" />
+
+            <label class="field-label" for="loginSchoolId" id="gateIdLabel">Lambar Makaranta *</label>
+            <input id="loginSchoolId" class="field uppercase" type="text" autocomplete="username" required placeholder="DH-D001" />
+
+            <label class="field-label" for="loginPassword" id="gatePwLabel">Kalmar Sirri *</label>
+            <div class="password-wrap">
+              <input id="loginPassword" class="field" type="password" autocomplete="current-password" required placeholder="••••••••" />
+              <button class="pw-toggle" id="toggleLoginPwBtn" type="button" aria-label="Toggle password">👁</button>
+            </div>
+
+            <button class="btn btn-primary" id="loginSubmitBtn" type="submit">Shiga</button>
+          </form>
+
+          <div class="or-divider"><span id="orText">ko</span></div>
+          <button class="btn btn-gold" id="googleVerifyLoginBtn" type="button">Tabbatar da Google</button>
+          <p class="muted" id="gateHelp">Tuntuɓi @Darul Hikam 01 domin rijista.</p>
         </div>
       </section>
 
-      <section class="hero-card">
-        <span class="hero-badge" id="heroBadge">Shafin Yanar Gizo • @Darul Hikam 01</span>
-        <h1 id="heroTitle">Assalamu Alaikum! Maraba da zuwa DH 01</h1>
-        <p id="heroDesc">Buɗe DH 01 kai tsaye ta Chrome, ajiye shi a allon waya, ko sauke sigar Android don cikakken amfani.</p>
+      <!-- 2. UNIFIED 1ST / 2ND DEVICE FINGERPRINT & OTP GATE (hidden until DEVICE_MISMATCH) -->
+      <section id="deviceOtpScreen" class="card gate-form-card hidden" aria-live="polite">
+        <h2 id="deviceLockTitle"></h2>
+        <p class="muted" id="deviceLockDesc"></p>
+        <div class="profile-item">
+          <small id="deviceCurrentLabel"></small>
+          <strong id="deviceCurrentId"></strong>
+        </div>
+        <div class="alert-box hidden" id="deviceOtpStatus" role="status"></div>
+        <input id="deviceReasonInput" class="field" type="text" maxlength="300" />
+        <button class="btn btn-gold" id="sendOtpReqBtn" type="button"></button>
+        <hr class="divider" />
+        <input id="otpCodeInput" class="field" type="text" inputmode="numeric" maxlength="6" />
         <div class="hero-actions">
-          <a class="btn btn-gold" id="downloadApkBtn" href="https://ais-pre-5ln55r2oro5dcffysgenjw-594846657885.europe-west2.run.app" target="_blank" rel="noopener">Sauke Manhajar Android</a>
-          <button class="btn btn-primary" id="fullscreenBtn" type="button">Cikakken Allo</button>
+          <button class="btn btn-primary" id="verifyOtpBtn" type="button"></button>
+          <button class="btn btn-outline" id="cancelOtpBtn" type="button"></button>
         </div>
       </section>
 
-      <section class="card shared-preview hidden" id="sharedPreviewCard">
-        <h2 id="sharedTitle">Abun da aka Raba</h2>
-        <div class="feed-meta" id="sharedPreviewMeta">@Darul Hikam 01</div>
-        <h3 id="sharedPreviewTitle"></h3>
-        <a class="btn btn-primary" id="sharedOpenAppBtn" href="https://ais-pre-5ln55r2oro5dcffysgenjw-594846657885.europe-west2.run.app" target="_blank" rel="noopener">Buɗe a cikin DH 01</a>
-      </section>
-
-      <section class="card">
-        <h2 id="quickTitle">Ayyukan Gaggawa</h2>
-        <div class="quick-grid">
-          <a class="quick-tile" href="https://ais-pre-5ln55r2oro5dcffysgenjw-594846657885.europe-west2.run.app" target="_blank" rel="noopener">
-            <strong id="qClass">Ajujuwa</strong>
-            <small id="qClassSub">Darussa da ayyukan gida</small>
-          </a>
-          <a class="quick-tile" href="https://ais-pre-5ln55r2oro5dcffysgenjw-594846657885.europe-west2.run.app" target="_blank" rel="noopener">
-            <strong id="qMushaf">Mushaf</strong>
-            <small id="qMushafSub">Hafs da Warsh mai tajwidi</small>
-          </a>
-          <a class="quick-tile" href="https://ais-pre-5ln55r2oro5dcffysgenjw-594846657885.europe-west2.run.app" target="_blank" rel="noopener">
-            <strong id="qCommunity">Al'umma</strong>
-            <small id="qCommunitySub">Labarai, bidiyo da sanarwa</small>
-          </a>
-          <a class="quick-tile" href="https://ais-pre-5ln55r2oro5dcffysgenjw-594846657885.europe-west2.run.app" target="_blank" rel="noopener">
-            <strong id="qFees">Kuɗin Makaranta</strong>
-            <small id="qFeesSub">Biya da rasitai</small>
-          </a>
+      <!-- 3. MANDATORY PROFILE PHOTO GATE (hidden until auth + device pass) -->
+      <section id="photoGateScreen" class="card gate-form-card hidden">
+        <h2 id="photoGateTitle"></h2>
+        <p class="muted" id="photoGateDesc"></p>
+        <div class="photo-preview-wrap">
+          <img id="photoGatePreview" class="photo-preview hidden" alt="" />
+          <div id="photoGatePlaceholder" class="avatar-xl">DH</div>
         </div>
+        <div class="alert-box error hidden" id="photoGateErr" role="alert"></div>
+        <label class="btn btn-outline" for="photoGateInput" id="photoPickBtn"></label>
+        <input id="photoGateInput" type="file" accept="image/*" capture="user" class="hidden" />
+        <button class="btn btn-primary" id="photoSaveBtn" type="button"></button>
       </section>
 
-      <section class="card">
-        <h2 id="updatesTitle">Sabbin Sanarwa</h2>
-        <div id="noticesList"></div>
-      </section>
+      <!-- 4. EMPTY MOUNT POINT: Authenticated workspace DOM is dynamically injected ONLY AFTER auth succeeds -->
+      <div id="appMountRoot" class="hidden"></div>
     </main>
 
-    <footer class="footer">
-      <div id="embedNote">Wannan shafin yana aiki lafiya a kan Chrome, wayar hannu, da cikin Google Sites.</div>
-      <div>DH 01 • @Darul Hikam 01</div>
+    <footer class="footer hidden" id="appFooter">
+      <div id="footerBrandText">DH 01 • @Darul Hikam 01</div>
     </footer>
   </div>
 
-  <div class="modal-backdrop hidden" id="iosModal" role="dialog" aria-modal="true" aria-labelledby="iosTitle">
-    <div class="modal-card">
-      <h2 id="iosTitle">Sanya DH 01 a iPhone / Safari</h2>
-      <ol>
-        <li id="iosStep1">Danna alamar Raba (Share) a ƙasan Safari.</li>
-        <li id="iosStep2">Zaɓi 'Add to Home Screen'.</li>
-        <li id="iosStep3">Danna 'Add' don sanya alamar DH 01 a allon wayarka.</li>
-      </ol>
-      <button class="btn btn-primary" id="closeIosBtn" type="button">Rufe</button>
+  <!-- INSTANT SUSPENSION / REVOCATION OVERLAY -->
+  <div class="modal-backdrop hidden" id="suspendedOverlay" role="alertdialog" aria-modal="true">
+    <div class="modal-card suspended-card">
+      <h2 id="suspendedTitle"></h2>
+      <p id="suspendedMessage"></p>
+      <button class="btn btn-gold" id="suspendedDismissBtn" type="button"></button>
     </div>
   </div>
 
   <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
-  <script src="./app.js"></script>
+  <script type="module" src="./app.js"></script>
 </body>
 </html>

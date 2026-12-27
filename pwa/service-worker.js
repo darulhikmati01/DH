@@ -1,9 +1,14 @@
-const CACHE_NAME = "dh01-pwa-v26-1";
+const CACHE_NAME = "dh01-pwa-v34-0";
+// Only precache the minimal hard login wall at install time.
+// Authenticated modules (workspace-ui.js, mushaf-data.js, quiz-data.js) are NEVER prefetched pre-login.
 const APP_SHELL = [
   "./",
   "./index.html",
   "./styles.css",
   "./app.js",
+  "./i18n.js",
+  "./tts-assistant.js",
+  "./firebase-client.js",
   "./manifest.json",
   "./icons/icon-192.svg",
   "./icons/icon-512.svg"
@@ -13,13 +18,21 @@ const NETWORK_FIRST_PATHS = [
   "/",
   "/index.html",
   "/app.js",
+  "/workspace-ui.js",
+  "/i18n.js",
+  "/quiz-data.js",
+  "/tts-assistant.js",
+  "/firebase-client.js",
+  "/mushaf-data.js",
   "/styles.css",
   "/manifest.json"
 ];
 
 function isNetworkFirstRequest(request, url) {
   if (request.mode === "navigate") return true;
-  return NETWORK_FIRST_PATHS.some((path) => url.pathname === path || url.pathname.endsWith(path));
+  return NETWORK_FIRST_PATHS.some((path) =>
+    path === "/" ? url.pathname === "/" : url.pathname === path || url.pathname.endsWith(path)
+  );
 }
 
 async function fetchAndCache(request, cacheKey) {
