@@ -5,6 +5,7 @@ import {
   signInWithEmailAndPassword,
   signInWithPopup,
   GoogleAuthProvider,
+  sendEmailVerification,
   signOut as fbSignOut,
   onAuthStateChanged
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
@@ -51,9 +52,165 @@ export const auth = getAuth(app);
 export const db = getFirestore(app, FIRESTORE_DATABASE_ID);
 
 const DEVICE_ID_LS_KEY = "dh01_web_device_id";
+const VERIFIED_EMAILS_LS_KEY = "dh01_verified_emails_v1";
 const IDB_NAME = "dh01_identity_db";
 const IDB_STORE = "meta";
 const IDB_DEVICE_KEY = "web_device_id";
+
+// Strict APK-aligned Role & Web Security Policy
+export const WEB_BLOCKED_STUDENT_CREATE_ROLES = new Set(["DIRECTOR", "TEACHER", "ADMIN"]);
+
+export const ROLE_DEFAULT_PERMISSIONS = {
+  SUPER_ADMIN: [
+    "MANAGE_SETTINGS", "MANAGE_USERS", "MANAGE_STUDENTS", "MANAGE_STAFF",
+    "MANAGE_CLASSES", "MANAGE_QURAN_LOGS", "MANAGE_ATTENDANCE", "MANAGE_FEES",
+    "MANAGE_EXAMS", "MANAGE_COMMS", "MANAGE_DOCUMENTS", "MANAGE_BRANCHES",
+    "REVIEW_STUDY", "EDIT_PROFILES", "DELETE_RECORDS", "VIEW_REPORTS"
+  ],
+  DIRECTOR: [
+    "MANAGE_STAFF", "MANAGE_CLASSES", "MANAGE_QURAN_LOGS", "MANAGE_ATTENDANCE",
+    "MANAGE_FEES", "MANAGE_EXAMS", "MANAGE_COMMS", "MANAGE_DOCUMENTS",
+    "REVIEW_STUDY", "EDIT_PROFILES", "VIEW_REPORTS"
+  ],
+  ADMIN: [
+    "MANAGE_CLASSES", "MANAGE_ATTENDANCE", "MANAGE_COMMS",
+    "MANAGE_DOCUMENTS", "VIEW_REPORTS"
+  ],
+  MANAGER: ["MANAGE_FEES", "MANAGE_STAFF", "MANAGE_COMMS", "VIEW_REPORTS"],
+  ACADEMIC_MANAGER: ["MANAGE_CLASSES", "MANAGE_QURAN_LOGS", "MANAGE_EXAMS", "REVIEW_STUDY", "VIEW_REPORTS"],
+  ACCOUNTANT: ["MANAGE_FEES", "VIEW_REPORTS"],
+  REGISTRAR: ["VIEW_REPORTS"],
+  TEACHER: ["MANAGE_ATTENDANCE", "MANAGE_QURAN_LOGS", "REVIEW_STUDY", "MANAGE_CLASSES"],
+  PARENT: [],
+  GUARDIAN: [],
+  STUDENT: []
+};
+
+export const DELEGATED_PERMISSION_KEYS = [...ROLE_DEFAULT_PERMISSIONS.SUPER_ADMIN];
+
+export function parseDelegatedPermissions(csv, role = "STUDENT", isOwner = false) {
+  if (isOwner) return [...ROLE_DEFAULT_PERMISSIONS.SUPER_ADMIN];
+  const raw = String(csv || "").trim();
+  const list = raw
+    ? raw.split(",").map((s) => s.trim().toUpperCase()).filter(Boolean)
+    : [];
+  // Enforce web/internet policy: never grant web student-creation to DIRECTOR/TEACHER/ADMIN
+  const safeRole = String(role || "STUDENT").toUpperCase();
+  return WEB_BLOCKED_STUDENT_CREATE_ROLES.has(safeRole)
+    ? list.filter((p) => p !== "MANAGE_STUDENTS")
+    : list;
+}
+
+export function hasDelegatedPermission(profile, perm) {
+  if (!profile) return false;
+  if (profile.isOwner) return true;
+  if (WEB_BLOCKED_STUDENT_CREATE_ROLES.has(profile.role) && perm === "MANAGE_STUDENTS") return false;
+  const list = Array.isArray(profile.delegatedPermissions) ? profile.delegatedPermissions : [];
+  return list.includes(perm);
+}
+
+export function canAddOrManageTeachers(profile) {
+  if (!profile) return false;
+  if (profile.isOwner) return true;
+  return hasDelegatedPermission(profile, "MANAGE_STAFF");
+}
+
+export function canCreateStudentsOnWeb(profile) {
+  if (!profile) return false;
+  if (WEB_BLOCKED_STUDENT_CREATE_ROLES.has(profile.role)) return false;
+  return Boolean(profile.isOwner);
+}
+
+export function canReviewStudy(profile) {
+  if (!profile) return false;
+  return profile.isOwner ||
+    ["DIRECTOR", "ADMIN", "ACADEMIC_MANAGER", "TEACHER"].includes(profile.role) ||
+    hasDelegatedPermission(profile, "REVIEW_STUDY");
+}
+
+export function canCollectFees(profile) {
+  if (!profile) return false;
+  return profile.isOwner ||
+    ["DIRECTOR", "ADMIN", "MANAGER", "ACCOUNTANT"].includes(profile.role) ||
+    hasDelegatedPermission(profile, "MANAGE_FEES");
+}
+
+export function canViewReports(profile) {
+  if (!profile) return false;
+  return profile.isOwner || Boolean(profile.canViewReports) || hasDelegatedPermission(profile, "VIEW_REPORTS");
+}
+
+function readVerifiedEmailsMap() {
+  try {
+    const raw = localStorage.getItem(VERIFIED_EMAILS_LS_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch (_) {
+    return {};
+  }
+}
+
+function writeVerifiedEmailsMap(map) {
+  try {
+    localStorage.setItem(VERIFIED_EMAILS_LS_KEY, JSON.stringify(map || {}));
+  } catch (_) {}
+}
+
+export function getPersistedEmailVerification(schoolId) {
+  const cleanId = normalizeSchoolId(schoolId);
+  if (!cleanId) return null;
+  const entry = readVerifiedEmailsMap()[cleanId];
+  return entry && typeof entry === "object" && entry.verified === true ? entry : null;
+}
+
+export function savePersistedEmailVerification({ schoolId, email, uid = "", deviceId = "" }) {
+  const cleanId = normalizeSchoolId(schoolId);
+  const cleanEmail = normalizeEmail(email);
+  if (!cleanId || !cleanEmail) return;
+  const map = readVerifiedEmailsMap();
+  map[cleanId] = {
+    email: cleanEmail,
+    uid: String(uid || ""),
+    deviceId: String(deviceId || ""),
+    verified: true,
+    verifiedAt: Date.now()
+  };
+  writeVerifiedEmailsMap(map);
+}
+
+export function clearPersistedEmailVerification(schoolId) {
+  const cleanId = normalizeSchoolId(schoolId);
+  if (!cleanId) return;
+  const map = readVerifiedEmailsMap();
+  if (map[cleanId]) {
+    delete map[cleanId];
+    writeVerifiedEmailsMap(map);
+  }
+}
+
+export function hasMatchingOneTimeVerification(schoolId, email) {
+  const rec = getPersistedEmailVerification(schoolId);
+  if (!rec) return false;
+  return normalizeEmail(rec.email) === normalizeEmail(email);
+}
+
+export async function sendOneTimeVerificationEmail() {
+  const user = auth.currentUser;
+  if (!user) throw new Error("NOT_SIGNED_IN");
+  await sendEmailVerification(user);
+  return true;
+}
+
+export async function reloadCurrentAuthUserVerified() {
+  const user = auth.currentUser;
+  if (!user) return false;
+  try {
+    await user.reload();
+    return Boolean(auth.currentUser?.emailVerified);
+  } catch (_) {
+    return false;
+  }
+}
 
 function openIdentityDb() {
   return new Promise((resolve, reject) => {
@@ -535,6 +692,11 @@ export async function authenticateMemberOrOwner({ email, schoolId, password, dev
     } catch (_) {}
 
     const isVerifiedOwner = Boolean(fbUser.emailVerified && normalizeEmail(fbUser.email) === BOOTSTRAP_ADMIN_EMAIL);
+    if (isVerifiedOwner) {
+      savePersistedEmailVerification({ schoolId: OWNER_SCHOOL_ID, email: cleanEmail, uid: fbUser.uid, deviceId });
+    }
+    const ownerEmailVerifiedOnce = isVerifiedOwner || hasMatchingOneTimeVerification(OWNER_SCHOOL_ID, cleanEmail);
+    const ownerPermsCsv = userDoc?.delegatedPermissionsCsv || ROLE_DEFAULT_PERMISSIONS.SUPER_ADMIN.join(",");
     const profile = {
       uid: fbUser.uid,
       email: cleanEmail,
@@ -542,14 +704,24 @@ export async function authenticateMemberOrOwner({ email, schoolId, password, dev
       fullName: userDoc?.fullName || OWNER_USERNAME,
       role: "SUPER_ADMIN",
       branchId: Number(userDoc?.branchId || 1),
+      delegatedPermissionsCsv: ownerPermsCsv,
+      delegatedPermissions: parseDelegatedPermissions(ownerPermsCsv, "SUPER_ADMIN", true),
+      canViewReports: true,
+      canEditRecords: true,
+      canApproveRecords: true,
+      canDeleteRecords: true,
       activeStatus: userDoc?.activeStatus !== false,
       ownerApproved: true,
       isOwner: true,
       isAdmin: true,
+      hasAdminGrant: isVerifiedOwner,
       emailVerified: isVerifiedOwner,
+      emailVerifiedOnce: ownerEmailVerifiedOnce,
+      needsEmailVerification: !isVerifiedOwner,
       deviceId
     };
     if (!profile.activeStatus) {
+      clearPersistedEmailVerification(OWNER_SCHOOL_ID);
       await fbSignOut(auth);
       const err = new Error("REVOKED_USER");
       err.code = "REVOKED_USER";
@@ -653,6 +825,18 @@ export async function authenticateMemberOrOwner({ email, schoolId, password, dev
     if (approvedSecondDevice) {
       deviceSlot = 2;
     } else {
+      if (fbUser.emailVerified) {
+        savePersistedEmailVerification({ schoolId: cleanId, email: cleanEmail, uid: fbUser.uid, deviceId });
+      }
+      const pendingPermsCsv = String(portal.delegatedPermissionsCsv || "").trim();
+      const pendingPerms = parseDelegatedPermissions(pendingPermsCsv, role, false);
+      let pendingAdminGrant = false;
+      if (isAdminRole) {
+        try {
+          const admSnap = await getDoc(doc(db, "admins", fbUser.uid));
+          pendingAdminGrant = admSnap.exists();
+        } catch (_) {}
+      }
       const err = new Error("DEVICE_MISMATCH");
       err.code = "DEVICE_MISMATCH";
       err.pendingDeviceInfo = {
@@ -664,7 +848,10 @@ export async function authenticateMemberOrOwner({ email, schoolId, password, dev
         branchId: Number(portal.branchId || 1),
         classOrDepartment: String(portal.classOrDepartment || ""),
         linkedStudentCodesCsv: String(portal.linkedStudentCodesCsv || ""),
+        delegatedPermissionsCsv: pendingPermsCsv,
+        delegatedPermissions: pendingPerms,
         isAdmin: isAdminRole,
+        hasAdminGrant: pendingAdminGrant,
         oldDeviceId: boundDev,
         newDeviceId: deviceId
       };
@@ -672,21 +859,75 @@ export async function authenticateMemberOrOwner({ email, schoolId, password, dev
     }
   }
 
+  // One-time email verification resolution (never re-prompts after verified unless email changes or revoked)
+  const memberSchoolId = normalizeSchoolId(portal.schoolIdNo || cleanId);
+  let memberUserDoc = null;
+  try {
+    const uSnap = await getDoc(doc(db, "users", fbUser.uid));
+    if (uSnap.exists()) memberUserDoc = uSnap.data();
+  } catch (_) {}
+
+  let liveVerifiedMatch = false;
+  try {
+    const lsSnap = await getDoc(doc(db, "users", fbUser.uid, "app_state", LIVE_STATE_DOC_ID));
+    if (lsSnap.exists()) {
+      const lsParsed = JSON.parse(lsSnap.data()?.payloadJson || "{}");
+      if (
+        lsParsed.emailVerifiedOnce === true &&
+        normalizeEmail(lsParsed.verifiedEmail) === cleanEmail &&
+        (!lsParsed.verifiedSchoolId || normalizeSchoolId(lsParsed.verifiedSchoolId) === memberSchoolId)
+      ) {
+        liveVerifiedMatch = true;
+      }
+    }
+  } catch (_) {}
+
+  const priorLocal = getPersistedEmailVerification(memberSchoolId);
+  if (priorLocal && normalizeEmail(priorLocal.email) !== cleanEmail) {
+    // Email changed — force fresh one-time verification
+    clearPersistedEmailVerification(memberSchoolId);
+  }
+  const emailVerifiedNow = Boolean(fbUser.emailVerified);
+  if (emailVerifiedNow || liveVerifiedMatch) {
+    savePersistedEmailVerification({ schoolId: memberSchoolId, email: cleanEmail, uid: fbUser.uid, deviceId });
+  }
+  const emailVerifiedOnce = emailVerifiedNow || liveVerifiedMatch || hasMatchingOneTimeVerification(memberSchoolId, cleanEmail);
+
+  const permsCsv = String(portal.delegatedPermissionsCsv || memberUserDoc?.delegatedPermissionsCsv || "").trim();
+  const delegatedPermissions = parseDelegatedPermissions(permsCsv, role, false);
+
+  let hasAdminGrant = false;
+  if (isAdminRole) {
+    try {
+      const admSnap = await getDoc(doc(db, "admins", fbUser.uid));
+      hasAdminGrant = admSnap.exists();
+    } catch (_) {}
+  }
+
   return {
     profile: {
       uid: fbUser.uid,
       email: cleanEmail,
-      schoolIdNo: normalizeSchoolId(portal.schoolIdNo || cleanId),
+      schoolIdNo: memberSchoolId,
       fullName: String(portal.fullName || cleanEmail),
       role,
       branchId: Number(portal.branchId || 1),
       classOrDepartment: String(portal.classOrDepartment || ""),
       linkedStudentCodesCsv: String(portal.linkedStudentCodesCsv || ""),
+      delegatedPermissionsCsv: permsCsv,
+      delegatedPermissions,
+      canViewReports: Boolean(portal.canViewReports || memberUserDoc?.canViewReports || delegatedPermissions.includes("VIEW_REPORTS")),
+      canEditRecords: Boolean(portal.canEditRecords || memberUserDoc?.canEditRecords || delegatedPermissions.includes("EDIT_PROFILES")),
+      canApproveRecords: Boolean(portal.canApproveRecords || memberUserDoc?.canApproveRecords || delegatedPermissions.includes("MANAGE_EXAMS")),
+      canDeleteRecords: Boolean(portal.canDeleteRecords || memberUserDoc?.canDeleteRecords || delegatedPermissions.includes("DELETE_RECORDS")),
       activeStatus: true,
       ownerApproved: true,
       isOwner: false,
       isAdmin: isAdminRole,
-      emailVerified: Boolean(fbUser.emailVerified),
+      hasAdminGrant,
+      emailVerified: emailVerifiedNow,
+      emailVerifiedOnce,
+      needsEmailVerification: !emailVerifiedOnce,
       deviceId,
       deviceSlot
     },
@@ -843,8 +1084,9 @@ export function subscribeLiveData(profile, handlers) {
     )
   );
 
-  // 9. Owner/Admin-only live directory & device-change requests
-  if (profile.isOwner || profile.isAdmin) {
+  // 9. Owner / Firestore-verified Admin live directory & device-change requests
+  // Matches firestore.rules allow list: isAdmin() (isBootstrappedAdmin() OR /admins/{uid} doc)
+  if (profile.isOwner || profile.hasAdminGrant) {
     unsubs.push(
       onSnapshot(
         collection(db, "users"),
@@ -1106,14 +1348,27 @@ export async function publishAppReleaseDoc({ latestVersionCode, latestVersionNam
   });
 }
 
-export async function ownerIssuePortalAccount({ schoolIdNo, fullName, email, phone = "", role = "STUDENT", classOrDepartment = "", password }) {
+export async function ownerIssuePortalAccount({ schoolIdNo, fullName, email, phone = "", role = "STUDENT", classOrDepartment = "", password, delegatedPermissions = null, actorProfile = null }) {
+  const safeRole = role === "SUPER_ADMIN" ? "ADMIN" : String(role || "STUDENT").toUpperCase();
+  // Strict web policy: block DIRECTORS, TEACHERS, ADMINS (and any non-Owner) from creating STUDENT accounts over the web/internet
+  if (actorProfile && !actorProfile.isOwner && safeRole === "STUDENT") {
+    const err = new Error("WEB_STUDENT_CREATION_BLOCKED");
+    err.code = "WEB_STUDENT_CREATION_BLOCKED";
+    throw err;
+  }
   const docId = normalizeSchoolId(schoolIdNo);
   if (!isValidSchoolIdDocKey(docId)) {
     throw new Error("School ID must be 3–40 letters, digits, '-' or '_'.");
   }
-  const safeRole = role === "SUPER_ADMIN" ? "ADMIN" : role;
   const { salt, hash } = await hashPbkdf2Password(password);
   const cleanEmail = normalizeEmail(email);
+  const defaultPerms = Array.isArray(delegatedPermissions)
+    ? delegatedPermissions
+    : (ROLE_DEFAULT_PERMISSIONS[safeRole] || []);
+  const filteredPerms = WEB_BLOCKED_STUDENT_CREATE_ROLES.has(safeRole)
+    ? defaultPerms.filter((p) => p !== "MANAGE_STUDENTS")
+    : defaultPerms;
+  const permsCsv = [...new Set(filteredPerms)].join(",").slice(0, 600);
 
   await setDoc(doc(db, "portal_accounts", docId), {
     schoolIdNo: docId,
@@ -1130,17 +1385,126 @@ export async function ownerIssuePortalAccount({ schoolIdNo, fullName, email, pho
     boundUid: "",
     boundDeviceId: "",
     connectedGoogleEmail: cleanEmail.slice(0, 150),
-    delegatedPermissionsCsv: "",
-    canViewReports: safeRole === "ADMIN" || safeRole === "DIRECTOR" || safeRole === "ACCOUNTANT",
-    canEditRecords: safeRole === "ADMIN" || safeRole === "DIRECTOR" || safeRole === "REGISTRAR" || safeRole === "TEACHER",
-    canApproveRecords: safeRole === "ADMIN" || safeRole === "DIRECTOR",
-    canDeleteRecords: false,
+    delegatedPermissionsCsv: permsCsv,
+    canViewReports: filteredPerms.includes("VIEW_REPORTS"),
+    canEditRecords: filteredPerms.includes("EDIT_PROFILES"),
+    canApproveRecords: filteredPerms.includes("MANAGE_EXAMS"),
+    canDeleteRecords: filteredPerms.includes("DELETE_RECORDS"),
     activeStatus: true,
     ownerApproved: true,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp()
   });
   return docId;
+}
+
+export async function syncEmailVerificationToLiveState(profile) {
+  if (!profile || !profile.uid || !profile.emailVerifiedOnce) return;
+  const ref = doc(db, "users", profile.uid, "app_state", LIVE_STATE_DOC_ID);
+  const snap = await getDoc(ref);
+  let parsed = {};
+  if (snap.exists()) {
+    try { parsed = JSON.parse(snap.data()?.payloadJson || "{}"); } catch (_) { parsed = {}; }
+    if (
+      parsed.emailVerifiedOnce === true &&
+      normalizeEmail(parsed.verifiedEmail) === normalizeEmail(profile.email) &&
+      normalizeSchoolId(parsed.verifiedSchoolId) === normalizeSchoolId(profile.schoolIdNo)
+    ) {
+      return;
+    }
+  }
+  parsed.emailVerifiedOnce = true;
+  parsed.verifiedEmail = normalizeEmail(profile.email);
+  parsed.verifiedSchoolId = normalizeSchoolId(profile.schoolIdNo);
+  parsed.verifiedAtMillis = Date.now();
+  const nextJson = JSON.stringify(parsed);
+  if (nextJson.length > 680000) return;
+  if (snap.exists()) {
+    await updateDoc(ref, {
+      payloadJson: nextJson,
+      updatedAt: serverTimestamp()
+    });
+  } else {
+    await setDoc(ref, {
+      userId: profile.uid,
+      payloadJson: nextJson,
+      portalSessionActive: true,
+      lastRoute: "home",
+      version: 1,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    });
+  }
+}
+
+export async function saveTeacherRecord(profile, { fullName, phone = "", email = "", qualifications = "", assignedClassesSummary = "" }) {
+  if (!canAddOrManageTeachers(profile)) {
+    const err = new Error("TEACHER_MANAGE_DENIED");
+    err.code = "TEACHER_MANAGE_DENIED";
+    throw err;
+  }
+  const ref = doc(db, "users", profile.uid, "app_state", LIVE_STATE_DOC_ID);
+  const snap = await getDoc(ref);
+  let parsed = {};
+  if (snap.exists()) {
+    try { parsed = JSON.parse(snap.data()?.payloadJson || "{}"); } catch (_) { parsed = {}; }
+  }
+  const teachers = Array.isArray(parsed.teachers) ? [...parsed.teachers] : [];
+  const record = {
+    id: Date.now(),
+    fullName: String(fullName || "").trim().slice(0, 120),
+    phone: String(phone || "").trim().slice(0, 30),
+    email: normalizeEmail(email).slice(0, 150),
+    qualifications: String(qualifications || "").trim().slice(0, 160),
+    assignedClassesSummary: String(assignedClassesSummary || "").trim().slice(0, 160),
+    employmentStatus: "ACTIVE",
+    addedBy: String(profile.fullName || OWNER_USERNAME).slice(0, 100),
+    addedByRole: profile.role || "SUPER_ADMIN",
+    createdAtMillis: Date.now()
+  };
+  teachers.unshift(record);
+  parsed.teachers = teachers.slice(0, 200);
+  const nextJson = JSON.stringify(parsed);
+  if (nextJson.length > 680000) throw new Error("PAYLOAD_LIMIT");
+  if (snap.exists()) {
+    await updateDoc(ref, {
+      payloadJson: nextJson,
+      updatedAt: serverTimestamp()
+    });
+  } else {
+    await setDoc(ref, {
+      userId: profile.uid,
+      payloadJson: nextJson,
+      portalSessionActive: true,
+      lastRoute: "classes",
+      version: 1,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    });
+  }
+  return record;
+}
+
+export async function deleteTeacherRecord(profile, teacherId) {
+  if (!profile?.isOwner) {
+    const err = new Error("OWNER_ONLY_DELETE_TEACHER");
+    err.code = "OWNER_ONLY_DELETE_TEACHER";
+    throw err;
+  }
+  const ref = doc(db, "users", profile.uid, "app_state", LIVE_STATE_DOC_ID);
+  const snap = await getDoc(ref);
+  if (!snap.exists()) return;
+  let parsed = {};
+  try { parsed = JSON.parse(snap.data()?.payloadJson || "{}"); } catch (_) { parsed = {}; }
+  const teachers = Array.isArray(parsed.teachers) ? parsed.teachers : [];
+  parsed.teachers = teachers.filter((t) => Number(t.id) !== Number(teacherId));
+  const nextJson = JSON.stringify(parsed);
+  if (nextJson.length <= 680000) {
+    await updateDoc(ref, {
+      payloadJson: nextJson,
+      updatedAt: serverTimestamp()
+    });
+  }
 }
 
 export async function saveWorkspaceForwardsNote(profile, forwardRecord) {
@@ -1171,6 +1535,177 @@ export async function saveWorkspaceForwardsNote(profile, forwardRecord) {
       updatedAt: serverTimestamp()
     });
   }
+}
+
+export async function setDirectoryUserActiveStatus(targetUid, activeStatus) {
+  const cleanUid = String(targetUid || "").trim();
+  if (!cleanUid) return false;
+  try {
+    await updateDoc(doc(db, "users", cleanUid), {
+      activeStatus: Boolean(activeStatus),
+      updatedAt: serverTimestamp()
+    });
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+const COLLECTION_PERM_MAP = {
+  classes: "MANAGE_CLASSES",
+  subjects: "MANAGE_CLASSES",
+  timetableSlots: "MANAGE_CLASSES",
+  announcements: "MANAGE_COMMS",
+  calendarEvents: "MANAGE_COMMS",
+  schoolDocuments: "MANAGE_DOCUMENTS",
+  readingLogs: "MANAGE_QURAN_LOGS",
+  hifzRecords: "MANAGE_QURAN_LOGS",
+  murajaahLogs: "MANAGE_QURAN_LOGS",
+  attendance: "MANAGE_ATTENDANCE",
+  exams: "MANAGE_EXAMS",
+  examResults: "MANAGE_EXAMS",
+  branches: "MANAGE_BRANCHES",
+  students: "MANAGE_STUDENTS"
+};
+
+export async function saveLiveStateCollectionRecord(profile, collectionKey, record, maxItems = 200) {
+  if (!profile || !profile.uid) throw new Error("NOT_SIGNED_IN");
+  if (collectionKey === "students" && !canCreateStudentsOnWeb(profile)) {
+    const err = new Error("WEB_STUDENT_CREATION_BLOCKED");
+    err.code = "WEB_STUDENT_CREATION_BLOCKED";
+    throw err;
+  }
+  const requiredPerm = COLLECTION_PERM_MAP[collectionKey];
+  if (requiredPerm && !profile.isOwner && !hasDelegatedPermission(profile, requiredPerm)) {
+    const err = new Error("PERMISSION_DENIED");
+    err.code = "PERMISSION_DENIED";
+    throw err;
+  }
+  const ref = doc(db, "users", profile.uid, "app_state", LIVE_STATE_DOC_ID);
+  const snap = await getDoc(ref);
+  let parsed = {};
+  if (snap.exists()) {
+    try { parsed = JSON.parse(snap.data()?.payloadJson || "{}"); } catch (_) { parsed = {}; }
+  }
+  const list = Array.isArray(parsed[collectionKey]) ? [...parsed[collectionKey]] : [];
+  const nextRecord = {
+    id: record.id || Date.now(),
+    ...record,
+    createdAt: record.createdAt || Date.now()
+  };
+  list.unshift(nextRecord);
+  parsed[collectionKey] = list.slice(0, maxItems);
+  const nextJson = JSON.stringify(parsed);
+  if (nextJson.length > 680000) throw new Error("PAYLOAD_LIMIT");
+  if (snap.exists()) {
+    await updateDoc(ref, { payloadJson: nextJson, updatedAt: serverTimestamp() });
+  } else {
+    await setDoc(ref, {
+      userId: profile.uid,
+      payloadJson: nextJson,
+      portalSessionActive: true,
+      lastRoute: "classes",
+      version: 1,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    });
+  }
+  return nextRecord;
+}
+
+export async function deleteLiveStateCollectionRecord(profile, collectionKey, recordId) {
+  if (!profile?.isOwner) {
+    const err = new Error("OWNER_ONLY");
+    err.code = "OWNER_ONLY";
+    throw err;
+  }
+  const ref = doc(db, "users", profile.uid, "app_state", LIVE_STATE_DOC_ID);
+  const snap = await getDoc(ref);
+  if (!snap.exists()) return;
+  let parsed = {};
+  try { parsed = JSON.parse(snap.data()?.payloadJson || "{}"); } catch (_) { parsed = {}; }
+  const list = Array.isArray(parsed[collectionKey]) ? parsed[collectionKey] : [];
+  parsed[collectionKey] = list.filter((item) => String(item.id || item.studentCode || item.name || item.title || "") !== String(recordId));
+  const nextJson = JSON.stringify(parsed);
+  if (nextJson.length <= 680000) {
+    await updateDoc(ref, { payloadJson: nextJson, updatedAt: serverTimestamp() });
+  }
+}
+
+export async function saveSchoolConfigInLiveState(profile, configPatch) {
+  if (!profile?.isOwner) {
+    const err = new Error("OWNER_ONLY");
+    err.code = "OWNER_ONLY";
+    throw err;
+  }
+  const ref = doc(db, "users", profile.uid, "app_state", LIVE_STATE_DOC_ID);
+  const snap = await getDoc(ref);
+  let parsed = {};
+  if (snap.exists()) {
+    try { parsed = JSON.parse(snap.data()?.payloadJson || "{}"); } catch (_) { parsed = {}; }
+  }
+  const prev = parsed.schoolConfig && typeof parsed.schoolConfig === "object" ? parsed.schoolConfig : {};
+  parsed.schoolConfig = { ...prev, ...configPatch };
+  const nextJson = JSON.stringify(parsed);
+  if (nextJson.length > 680000) throw new Error("PAYLOAD_LIMIT");
+  if (snap.exists()) {
+    await updateDoc(ref, { payloadJson: nextJson, updatedAt: serverTimestamp() });
+  } else {
+    await setDoc(ref, {
+      userId: profile.uid,
+      payloadJson: nextJson,
+      portalSessionActive: true,
+      lastRoute: "settings",
+      version: 1,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    });
+  }
+  return parsed.schoolConfig;
+}
+
+export async function saveStudentCloudAndSnapshot(profile, student) {
+  if (!canCreateStudentsOnWeb(profile)) {
+    const err = new Error("WEB_STUDENT_CREATION_BLOCKED");
+    err.code = "WEB_STUDENT_CREATION_BLOCKED";
+    throw err;
+  }
+  const code = normalizeSchoolId(student.studentCode || generateRandomSchoolId("STUDENT"));
+  if (!isValidSchoolIdDocKey(code)) {
+    throw new Error("INVALID_SCHOOL_ID");
+  }
+  const status = ["ACTIVE", "GRADUATED", "TRANSFERRED", "WITHDRAWN", "SUSPENDED"].includes(student.status)
+    ? student.status
+    : "ACTIVE";
+  const record = {
+    userId: profile.uid,
+    studentCode: code.slice(0, 32),
+    fullName: String(student.fullName || "").trim().slice(0, 120),
+    gender: String(student.gender || "Male").slice(0, 20),
+    parentName: String(student.parentName || "").trim().slice(0, 120),
+    parentPhone: String(student.parentPhone || "").trim().slice(0, 30),
+    learningLevelName: String(student.learningLevelName || "Hifz").trim().slice(0, 80),
+    className: String(student.className || "").trim().slice(0, 80),
+    branchName: String(student.branchName || "Main Branch").trim().slice(0, 120),
+    admissionDate: String(student.admissionDate || new Date().toISOString().slice(0, 10)).slice(0, 30),
+    status,
+    arrearsBalanceNgn: Math.max(0, Math.min(100000000, Math.round(Number(student.arrearsBalanceNgn) || 0))),
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp()
+  };
+  await setDoc(doc(db, "users", profile.uid, "students", code), record);
+  return { ...record, id: code };
+}
+
+export async function deleteStudentCloudRecord(profile, docId) {
+  if (!profile?.isOwner) {
+    const err = new Error("OWNER_ONLY");
+    err.code = "OWNER_ONLY";
+    throw err;
+  }
+  const cleanId = String(docId || "").trim();
+  if (!cleanId) return;
+  await deleteDoc(doc(db, "users", profile.uid, "students", cleanId));
 }
 
 export { addDoc, collection, doc, serverTimestamp };

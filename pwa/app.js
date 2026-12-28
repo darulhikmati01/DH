@@ -43,6 +43,27 @@ import {
   ownerIssuePortalAccount,
   publishRevokedRegistryDoc,
   saveWorkspaceForwardsNote,
+  WEB_BLOCKED_STUDENT_CREATE_ROLES,
+  DELEGATED_PERMISSION_KEYS,
+  ROLE_DEFAULT_PERMISSIONS,
+  hasMatchingOneTimeVerification,
+  clearPersistedEmailVerification,
+  sendOneTimeVerificationEmail,
+  reloadCurrentAuthUserVerified,
+  syncEmailVerificationToLiveState,
+  canAddOrManageTeachers,
+  canCreateStudentsOnWeb,
+  hasDelegatedPermission,
+  canCollectFees,
+  canReviewStudy,
+  saveTeacherRecord,
+  deleteTeacherRecord,
+  setDirectoryUserActiveStatus,
+  saveLiveStateCollectionRecord,
+  deleteLiveStateCollectionRecord,
+  saveSchoolConfigInLiveState,
+  saveStudentCloudAndSnapshot,
+  deleteStudentCloudRecord,
   signOutSession
 } from "./firebase-client.js";
 
@@ -86,6 +107,7 @@ const FINANCE_ROLES = new Set([
   "SUPER_ADMIN",
   "DIRECTOR",
   "ADMIN",
+  "MANAGER",
   "ACCOUNTANT"
 ]);
 
@@ -165,6 +187,12 @@ const state = {
   lastHiddenId: null,
   commentsByPost: readJson(STORAGE_KEYS.comments, {}),
   activeTab: "home",
+  activeClsTab: "subs",
+  activeShTab: "students",
+  activeOwTab: "overview",
+  revFilter: "all",
+  revLimit: 15,
+  expandedPostActions: new Set(),
   activePostForComments: null,
   activePostForForward: null,
   mushafSurah: 1,
@@ -229,7 +257,6 @@ function applyPreLoginLanguage() {
   const sel = el("langSelect");
   if (sel) sel.value = state.lang;
 
-  setText("brandSub", d.brandSub);
   setText("headerLogoutBtn", d.logoutBtn);
   setText("gateTitle", d.gateTitle);
   setText("gateSubtitle", d.gateSubtitle);
@@ -258,6 +285,108 @@ function applyPreLoginLanguage() {
 
   setText("suspendedTitle", d.suspendedTitle);
   setText("suspendedDismissBtn", d.suspendedReturn);
+  setText("captureShieldTitle", d.captureShieldTitle);
+  setText("captureShieldBody", d.captureShieldBody);
+  setText("captureShieldResumeBtn", d.captureShieldResume);
+}
+
+// ---------- OWNER-ONLY ANTI-SCREENSHOT / ANTI-CAPTURE GUARD ----------
+function isOwnerCaptureAllowed() {
+  return Boolean(state.profile && state.profile.isOwner === true);
+}
+
+function updateCaptureWatermark() {
+  const wm = el("captureWatermark");
+  if (!wm) return;
+  if (isOwnerCaptureAllowed() || !state.profile) {
+    wm.classList.add("hidden");
+    wm.replaceChildren();
+    return;
+  }
+  const stamp = `DH 01 • ${state.profile.schoolIdNo || ""} • ${state.profile.email || ""}`;
+  const items = [];
+  for (let i = 0; i < 18; i++) items.push(make("span", "", stamp));
+  wm.replaceChildren(...items);
+  wm.classList.remove("hidden");
+}
+
+function triggerCaptureShield(showToastMsg = true) {
+  if (isOwnerCaptureAllowed()) return;
+  document.body.classList.add("dh-capture-blurred");
+  el("captureShieldOverlay")?.classList.remove("hidden");
+  if (showToastMsg) showToast(t().captureToast);
+}
+
+function clearCaptureShield() {
+  document.body.classList.remove("dh-capture-blurred");
+  el("captureShieldOverlay")?.classList.add("hidden");
+}
+
+function applyCaptureProtection() {
+  const allow = isOwnerCaptureAllowed();
+  document.body.classList.toggle("dh-no-capture", !allow);
+  if (allow) {
+    clearCaptureShield();
+  }
+  updateCaptureWatermark();
+}
+
+function bindCaptureProtectionEvents() {
+  const isEditable = (target) => {
+    const tag = String(target?.tagName || "").toUpperCase();
+    return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || Boolean(target?.isContentEditable);
+  };
+  document.addEventListener("contextmenu", (e) => {
+    if (!isOwnerCaptureAllowed() && !isEditable(e.target)) {
+      e.preventDefault();
+      showToast(t().captureToast);
+    }
+  });
+  document.addEventListener("dragstart", (e) => {
+    if (!isOwnerCaptureAllowed()) e.preventDefault();
+  });
+  document.addEventListener("copy", (e) => {
+    if (!isOwnerCaptureAllowed() && !isEditable(e.target)) {
+      e.preventDefault();
+      showToast(t().captureToast);
+    }
+  });
+  document.addEventListener("cut", (e) => {
+    if (!isOwnerCaptureAllowed() && !isEditable(e.target)) {
+      e.preventDefault();
+    }
+  });
+  window.addEventListener("keydown", (e) => {
+    if (isOwnerCaptureAllowed()) return;
+    const key = String(e.key || "").toLowerCase();
+    const isPrintScreen = key === "printscreen" || e.keyCode === 44;
+    const isPrint = (e.ctrlKey || e.metaKey) && key === "p";
+    const isSnipCombo = (e.ctrlKey || e.metaKey) && e.shiftKey && ["s", "3", "4", "5"].includes(key);
+    if (isPrintScreen || isPrint || isSnipCombo) {
+      e.preventDefault();
+      try { navigator.clipboard?.writeText?.("").catch(() => {}); } catch (_) {}
+      triggerCaptureShield(true);
+    }
+  });
+  window.addEventListener("keyup", (e) => {
+    if (isOwnerCaptureAllowed()) return;
+    if (String(e.key || "").toLowerCase() === "printscreen" || e.keyCode === 44) {
+      try { navigator.clipboard?.writeText?.("").catch(() => {}); } catch (_) {}
+      triggerCaptureShield(true);
+    }
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (isOwnerCaptureAllowed()) return;
+    if (document.hidden && state.profile) triggerCaptureShield(false);
+  });
+  window.addEventListener("beforeprint", (e) => {
+    if (!isOwnerCaptureAllowed()) {
+      e?.preventDefault?.();
+      triggerCaptureShield(false);
+      showToast(t().printBlockedMsg);
+    }
+  });
+  el("captureShieldResumeBtn")?.addEventListener("click", clearCaptureShield);
 }
 
 function updateSelectLabels(id, mapObj) {
@@ -282,13 +411,14 @@ function applyWorkspaceLanguage() {
   setText("liveSyncPill", d.liveLabel);
   setText("openBrowserBtn", d.openBrowserBtn);
   setText("openAssistantBtn", d.openAssistantBtn);
-  setText("tabHome", d.tabHome);
-  setText("tabCommunity", d.tabCommunity);
-  setText("tabMushaf", d.tabMushaf);
-  setText("tabClasses", d.tabClasses);
-  setText("tabQuiz", d.tabQuiz);
-  setText("tabFees", d.tabFees);
-  setText("tabSettings", d.tabSettings);
+  setText("tabHomeLbl", d.tabHome);
+  setText("tabCommunityLbl", d.tabCommunity);
+  setText("tabMushafLbl", d.tabMushaf);
+  setText("tabClassesLbl", d.tabClasses);
+  setText("tabSchoolHubLbl", d.tabSchoolHub);
+  setText("tabQuizLbl", d.tabQuiz);
+  setText("tabFeesLbl", d.tabFees);
+  setText("tabSettingsLbl", d.tabSettings);
 
   setText("dailyReminderTitle", d.dailyReminderTitle);
   setText("dailyReminderBody", d.dailyReminderBody);
@@ -297,11 +427,15 @@ function applyWorkspaceLanguage() {
   setText("kpiSubsLabel", d.kpiSubs);
   setText("kpiFeesLabel", d.kpiFees);
   setText("kpiSavedLabel", d.kpiSaved);
+  setText("kpiStudentsLabel", d.studentsCountLbl);
+  setText("kpiTeachersLabel", d.teachersCountLbl);
   setText("homeQuickHeading", d.homeQuick);
   setText("hqMushaf", d.tabMushaf);
   setText("hqMushafSub", d.homeQuickMushafSub);
   setText("hqClasses", d.tabClasses);
   setText("hqClassesSub", d.homeQuickClassesSub);
+  setText("hqSchool", d.tabSchoolHub);
+  setText("hqSchoolSub", d.shStudents);
   setText("hqQuiz", d.tabQuiz);
   setText("hqQuizSub", d.homeQuickQuizSub);
   setText("hqFees", d.tabFees);
@@ -309,6 +443,10 @@ function applyWorkspaceLanguage() {
   setText("homeUpdatesTitle", d.homeUpdates);
 
   setText("composerTitle", d.composerTitle);
+  setText("lblPostType", d.lblPostType);
+  setText("lblPostClass", d.lblClassDept);
+  setText("lblPostTitle", d.lblTitle);
+  setText("lblPostCaption", d.lblCaption);
   updateSelectLabels("postTypeSelect", d.postTypes);
   setPlaceholder("postClassTag", d.postClassPlaceholder);
   setPlaceholder("postTitleInput", d.postTitlePlaceholder);
@@ -326,7 +464,17 @@ function applyWorkspaceLanguage() {
   setText("tajweedLegendBtn", d.legendBtn);
   setPlaceholder("surahSearchInput", d.mushafSearchPlaceholder);
 
+  // Classes sub-tabs & labels
+  setText("clsTabSubs", d.clsSubmissions);
+  setText("clsTabTeachers", d.clsTeachers);
+  setText("clsTabSchedule", d.clsTimetable);
+  setText("clsTabLogs", d.clsQuranLogs);
+  setText("clsTabExams", d.clsExams);
   setText("studySubmitHeading", d.studyHeading);
+  setText("lblStudyCat", d.lblStudyCat);
+  setText("lblStudyClass", d.lblClassDept);
+  setText("lblStudyTopic", d.lblTopic);
+  setText("lblStudyNotes", d.lblNotes);
   updateSelectLabels("studyCategorySelect", d.studyCats);
   setPlaceholder("studyClassInput", d.studyClassPlaceholder);
   setPlaceholder("studyTopicInput", d.studyTopicPlaceholder);
@@ -334,15 +482,106 @@ function applyWorkspaceLanguage() {
   setText("submitStudyBtn", d.studySubmit);
   setText("studyListHeading", d.studyList);
   setText("syncedLessonsHeading", d.syncedLessons);
+  setText("studentPolicyNotice", d.studentWebBlockedNote);
+  setText("shStudentPolicyNotice", d.studentWebBlockedNote);
+  setText("teacherManageHeading", d.teacherManageHeading);
+  setText("teacherDirectoryHeading", d.clsTeachers);
+  setText("lblTeacherName", d.lblFullName);
+  setText("lblTeacherPhone", d.lblPhone);
+  setText("lblTeacherEmail", d.lblEmail);
+  setText("lblTeacherQual", d.lblQual);
+  setText("lblTeacherClasses", d.lblClasses);
+  setPlaceholder("teacherNameInput", d.teacherNamePh);
+  setPlaceholder("teacherPhoneInput", d.teacherPhonePh);
+  setPlaceholder("teacherEmailInput", d.teacherEmailPh);
+  setPlaceholder("teacherQualInput", d.teacherQualPh);
+  setPlaceholder("teacherClassesInput", d.teacherClassesPh);
+  setText("teacherAddBtn", d.teacherAddBtn);
+  setText("classAddHeading", d.addClassBtn);
+  setText("lblNewClassName", d.lblTitle);
+  setText("lblNewClassLevel", d.lblLevel);
+  setText("lblNewClassTeacher", d.clsTeachers);
+  setText("lblNewClassCap", d.lblScore);
+  setText("classAddBtn", d.addClassBtn);
+  setText("timetableHeading", d.clsTimetable);
+  setText("hifzAddHeading", d.addLogBtn);
+  setText("lblLogStudentCode", d.lblStudentCode);
+  setText("lblLogStudentName", d.lblStudentName);
+  setText("lblLogSurah", d.lblSurah);
+  setText("lblLogAyahs", d.lblAyahRange);
+  setText("lblLogQuality", d.lblQuality);
+  setText("hifzAddBtn", d.addLogBtn);
+  setText("quranLogsHeading", d.clsQuranLogs);
+  setText("examAddHeading", d.addExamBtn);
+  setText("lblExamTitle", d.lblTitle);
+  setText("lblExamClass", d.lblClassDept);
+  setText("lblExamDate", d.lblDate);
+  setText("lblExamMax", d.lblScore);
+  setText("examAddBtn", d.addExamBtn);
+  setText("attendanceHeading", d.clsExams);
+  setText("examsHeading", d.clsExams);
+
+  // School Hub sub-tabs & labels
+  setText("shTabStudents", d.shStudents);
+  setText("shTabNotices", d.shAnnouncements);
+  setText("shTabDocs", d.shDocs);
+  setText("shTabInbox", d.shInbox);
+  setText("shTabConfig", d.shConfig);
+  setText("studentAddHeading", d.addStudentBtn);
+  setText("lblStCode", d.lblStudentCode);
+  setText("lblStName", d.lblStudentName);
+  setText("lblStGender", d.lblGender);
+  setText("lblStLevel", d.lblLevel);
+  setText("lblStClass", d.lblClassDept);
+  setText("lblStBranch", d.lblBranch);
+  setText("lblStParent", d.lblParentName);
+  setText("lblStPhone", d.lblParentPhone);
+  setText("lblStArrears", d.lblArrears);
+  setText("studentAddBtn", d.addStudentBtn);
+  setText("studentsDirHeading", d.shStudents);
+  setPlaceholder("studentSearchInput", d.searchPh);
+  setText("annAddHeading", d.addAnnouncementBtn);
+  setText("lblAnnTitle", d.lblTitle);
+  setText("lblAnnCat", d.lblCategory);
+  setText("lblAnnBody", d.lblBody);
+  setText("annAddBtn", d.addAnnouncementBtn);
+  setText("announcementsHeading", d.shAnnouncements);
+  setText("calendarEventsHeading", d.shAnnouncements);
+  setText("docAddHeading", d.addDocBtn);
+  setText("lblDocTitle", d.lblTitle);
+  setText("lblDocCat", d.lblCategory);
+  setText("lblDocBody", d.lblBody);
+  setText("docAddBtn", d.addDocBtn);
+  setText("libraryDocsHeading", d.shDocs);
+  setText("inboxHeading", d.shInbox);
+  setText("schoolConfigHeading", d.shConfig);
+  setText("lblCfgName", d.lblSchoolName);
+  setText("lblCfgMotto", d.lblMotto);
+  setText("lblCfgPhone", d.lblPhone);
+  setText("lblCfgYear", d.lblAcademicYear);
+  setText("lblCfgAddress", d.lblAddress);
+  setText("lblCfgBank", d.lblBankName);
+  setText("lblCfgAcct", d.lblBankAcct);
+  setText("saveSchoolCfgBtn", d.saveConfigBtn);
+  setText("branchesHeading", d.lblBranch);
+
+  setText("emailVerifyBannerText", d.emailVerifyPending);
+  setText("sendVerifyEmailBtn", d.emailVerifyBtn);
 
   setText("quizHeading", d.quizHeading);
   setText("quizBestPill", `${d.quizBest}: ${state.quizBest}`);
 
   setText("feeAddHeading", d.feeAddHeading);
+  setText("lblFeeStCode", d.lblStudentCode);
+  setText("lblFeeStName", d.lblStudentName);
+  setText("lblFeeType", d.lblFeeType);
+  setText("lblFeeAmt", d.lblAmount);
+  setText("lblFeePeriod", d.lblPeriod);
   setPlaceholder("feeStudentCode", d.feeStudentCodePh);
   setPlaceholder("feeStudentName", d.feeStudentNamePh);
   setPlaceholder("feeAmountInput", d.feeAmountPh);
   setPlaceholder("feePeriodInput", d.feePeriodPh);
+  setPlaceholder("feeSearchInput", d.searchPh);
   updateSelectLabels("feeTypeSelect", d.feeTypes);
   setText("feeAddBtn", d.feeAddBtn);
   setText("feesHeading", d.feesHeading);
@@ -362,11 +601,32 @@ function applyWorkspaceLanguage() {
   setText("testTtsBtn", `🔊 ${d.testTtsBtn}`);
   setText("savedItemsHeading", d.savedHeading);
 
+  // Owner Command sub-tabs & labels
   setText("ownerHeading", d.ownerHeading);
   setText("ownerRoleBadge", trRole("SUPER_ADMIN"));
+  setText("owTabOverview", d.owTabOverview);
+  setText("owTabUsers", d.owTabUsers);
+  setText("owTabRevoked", d.owTabRevoked);
+  setText("owTabDevices", d.owTabDevices);
+  setText("owTabConfig", d.owTabConfig);
+  setText("owTabReleases", d.owTabReleases);
+  setText("owKpiUsersLbl", d.ownerUsersHeading);
+  setText("owKpiRevokedLbl", d.revokedCountLbl);
+  setText("owKpiDevLbl", d.pendingDevCountLbl);
+  setText("owKpiStudentsLbl", d.studentsCountLbl);
   setText("ownerWarning", d.ownerWarning);
   setText("restoreDirectorBtn", d.restoreDirectorBtn);
+  setText("exportBackupBtn", d.exportBackupBtn);
+
   setText("ownerIssueHeading", d.ownerIssueHeading);
+  setText("ownerPermsNote", d.ownerPermsNote);
+  setText("ownerPermsCheckHeading", d.ownerPermsCheckHeading);
+  setText("lblOwName", d.lblFullName);
+  setText("lblOwRole", d.lblRole);
+  setText("lblOwEmail", d.lblEmail);
+  setText("lblOwClass", d.lblClassDept);
+  setText("lblOwId", d.lblSchoolId);
+  setText("lblOwPw", d.lblPassword);
   setPlaceholder("ownerUserNameInput", d.ownerUserNamePh);
   setPlaceholder("ownerUserEmailInput", d.ownerUserEmailPh);
   setPlaceholder("ownerUserClassInput", d.ownerUserClassPh);
@@ -376,17 +636,38 @@ function applyWorkspaceLanguage() {
   setText("genSchoolIdBtn", d.genIdBtn);
   setText("genPasswordBtn", d.genPwBtn);
   setText("ownerIssueSubmitBtn", d.ownerIssueBtn);
+
   setText("ownerReleaseHeading", d.ownerReleaseHeading);
+  setText("lblRelId", d.lblSchoolId);
+  setText("lblRelOldEmail", d.lblOldEmail);
   setPlaceholder("releaseSchoolIdInput", d.ownerSchoolIdPh);
   setPlaceholder("releaseOldEmailInput", d.releaseOldEmailPh);
   setText("ownerReleaseIdBtn", d.ownerReleaseBtn);
+
   setText("ownerRevokeHeading", d.ownerRevokeHeading);
+  setText("lblRevEmail", d.lblEmail);
+  setText("lblRevId", d.lblSchoolId);
+  setText("lblRevDevice", d.lblDeviceId);
   setPlaceholder("revokeEmailInput", d.revokeEmailPh);
   setPlaceholder("revokeIdInput", d.revokeIdPh);
   setPlaceholder("revokeDeviceInput", d.revokeDevicePh);
   setText("ownerBlockBtn", d.blockBtn);
   setText("ownerUnblockBtn", d.unblockBtn);
+
+  setText("revFilterAll", d.revFilterAll);
+  setText("revFilterEmails", d.revFilterEmails);
+  setText("revFilterIds", d.revFilterIds);
+  setText("revFilterDevices", d.revFilterDevices);
+  setText("revFilterUsers", d.revFilterUsers);
+  setPlaceholder("ownerDirSearchInput", d.searchPh);
+  setPlaceholder("ownerRevSearchInput", d.searchPh);
+  setText("ownerRevShowMoreBtn", d.showMoreBtn);
+
   setText("ownerReleaseHeadingApp", d.ownerReleaseHeadingApp);
+  setText("lblRelVerCode", d.lblVerCode);
+  setText("lblRelVerName", d.lblVerName);
+  setText("lblRelMinCode", d.lblMinCode);
+  setText("lblRelUrl", d.lblApkUrl);
   setPlaceholder("relVerCode", d.relVerCodePh);
   setPlaceholder("relVerName", d.relVerNamePh);
   setPlaceholder("relMinCode", d.relMinCodePh);
@@ -404,11 +685,16 @@ function applyWorkspaceLanguage() {
   setText("rfFeesLbl", d.tabFees);
   setText("rfBrowserLbl", d.openBrowserBtn);
   setText("rfAssistantLbl", d.openAssistantBtn);
+  setText("lblRfReminder", d.lblReminder);
+  setText("lblRfAnn", d.lblAnnouncement);
   setPlaceholder("rfReminderInput", d.remoteReminderPh);
   setPlaceholder("rfAnnouncementInput", d.remoteAnnouncementPh);
   setText("saveRemoteConfigBtn", d.remoteSaveBtn);
   setText("clearRemoteAnnBtn", d.remoteClearAnnBtn);
   setText("remoteQuizHeading", d.remoteQuizHeading);
+  setText("lblRqQuestion", d.lblQuestion);
+  setText("lblRqAns", d.lblCorrectOpt);
+  setText("lblRqExplain", d.lblExplain);
   setPlaceholder("rqQuestionInput", d.remoteQuizQPh);
   setPlaceholder("rqOpt1", `${d.remoteQuizOptPh} 1`);
   setPlaceholder("rqOpt2", `${d.remoteQuizOptPh} 2`);
@@ -464,9 +750,8 @@ function showGateScreen(screenName) {
   el("photoGateScreen")?.classList.toggle("hidden", screenName !== "photo");
   el("appMountRoot")?.classList.toggle("hidden", screenName !== "workspace");
 
-  // Hard zero-exposure chrome: hide subtitle, theme toggle, logout, and footer before auth
+  // Hard zero-exposure chrome: hide theme toggle, logout, and footer before auth
   const authed = screenName === "workspace";
-  el("brandSub")?.classList.toggle("hidden", !authed);
   el("themeToggle")?.classList.toggle("hidden", !authed);
   el("headerLogoutBtn")?.classList.toggle("hidden", !authed);
   el("appFooter")?.classList.toggle("hidden", !authed);
@@ -499,9 +784,12 @@ function unmountWorkspace() {
   state.deviceRequests = [];
   state.mushafAyahs = [];
   state.assistantMessages = [];
+  state.expandedPostActions.clear();
+  state.revLimit = 15;
   state.workspaceMounted = false;
   const root = el("appMountRoot");
   if (root) root.replaceChildren();
+  applyCaptureProtection();
 }
 
 function mapAuthErrorMessage(code) {
@@ -521,11 +809,15 @@ function mapAuthErrorMessage(code) {
     case "GOOGLE_REQUIRED": return d.errGoogleReq;
     case "ACCOUNT_INACTIVE": return d.errInactive;
     case "PORTAL_ACCESS_DENIED": return d.errPortalDenied;
+    case "WEB_STUDENT_CREATION_BLOCKED": return d.studentWebBlockedErr;
+    case "TEACHER_MANAGE_DENIED": return d.teacherAccessDenied;
     default: return d.errAuthInvalid;
   }
 }
 
 function showSuspendedAndKick(code) {
+  const prevId = state.profile?.schoolIdNo || state.pendingProfile?.schoolIdNo || state.pendingDeviceInfo?.schoolIdNo || "";
+  if (prevId) clearPersistedEmailVerification(prevId);
   unmountWorkspace();
   signOutSession();
   showGateScreen("auth");
@@ -615,17 +907,40 @@ async function mountAndEnterWorkspace(profile, registry) {
   state.pendingOtpRequest = null;
   if (registry) state.revokedRegistry = registry;
 
-  el("ownerCommandCard")?.classList.toggle("hidden", !profile.isOwner);
-  el("feeAddCard")?.classList.toggle("hidden", !FINANCE_ROLES.has(profile.role));
+  const isOwner = Boolean(profile.isOwner);
+  const canCreateStudents = canCreateStudentsOnWeb(profile);
+  const isWebBlockedStudentRole = WEB_BLOCKED_STUDENT_CREATE_ROLES.has(profile.role);
+
+  el("ownerCommandCard")?.classList.toggle("hidden", !isOwner);
+  el("feeAddCard")?.classList.toggle("hidden", !(FINANCE_ROLES.has(profile.role) || canCollectFees(profile)));
+  el("teacherManageCard")?.classList.toggle("hidden", !canAddOrManageTeachers(profile));
+  el("studentPolicyNotice")?.classList.toggle("hidden", !isWebBlockedStudentRole);
+  el("shStudentPolicyNotice")?.classList.toggle("hidden", !isWebBlockedStudentRole);
+  el("studentAddCard")?.classList.toggle("hidden", !canCreateStudents);
+  el("classAddCard")?.classList.toggle("hidden", !(isOwner || hasDelegatedPermission(profile, "MANAGE_CLASSES")));
+  el("hifzAddCard")?.classList.toggle("hidden", !(isOwner || hasDelegatedPermission(profile, "MANAGE_QURAN_LOGS")));
+  el("examAddCard")?.classList.toggle("hidden", !(isOwner || hasDelegatedPermission(profile, "MANAGE_EXAMS")));
+  el("annAddCard")?.classList.toggle("hidden", !(isOwner || hasDelegatedPermission(profile, "MANAGE_COMMS")));
+  el("docAddCard")?.classList.toggle("hidden", !(isOwner || hasDelegatedPermission(profile, "MANAGE_DOCUMENTS")));
+  el("schoolConfigForm")?.classList.toggle("hidden", !isOwner);
+  el("emailVerifyBanner")?.classList.toggle("hidden", Boolean(profile.emailVerifiedOnce));
   setText("sessionName", profile.fullName);
   updateAvatarViews();
   applyThemeAndScale();
   applyWorkspaceLanguage();
+  if (isOwner) renderOwnerPermsCheckboxes();
+  applyCaptureProtection();
   maybeShowInstallBanner();
 
   showGateScreen("workspace");
   switchTab(state.activeTab);
+  switchClsTab(state.activeClsTab);
+  switchShTab(state.activeShTab);
+  if (isOwner) switchOwTab(state.activeOwTab);
   startLiveSubscriptions();
+  if (profile.emailVerifiedOnce) {
+    syncEmailVerificationToLiveState(profile).catch(() => {});
+  }
   renderAllWorkspace();
   if (!state.mushafAyahs.length) loadAndRenderMushaf();
 }
@@ -688,6 +1003,7 @@ async function handleLoginSubmit(method = "password") {
 }
 
 function profileFromApprovedDevice(info) {
+  const verifiedOnce = hasMatchingOneTimeVerification(info.schoolIdNo, info.email);
   return {
     uid: info.uid,
     email: info.email,
@@ -697,11 +1013,16 @@ function profileFromApprovedDevice(info) {
     branchId: Number(info.branchId || 1),
     classOrDepartment: String(info.classOrDepartment || ""),
     linkedStudentCodesCsv: String(info.linkedStudentCodesCsv || ""),
+    delegatedPermissionsCsv: String(info.delegatedPermissionsCsv || ""),
+    delegatedPermissions: Array.isArray(info.delegatedPermissions) ? info.delegatedPermissions : [],
     activeStatus: true,
     ownerApproved: true,
     isOwner: false,
     isAdmin: Boolean(info.isAdmin),
-    emailVerified: true,
+    hasAdminGrant: Boolean(info.hasAdminGrant),
+    emailVerified: verifiedOnce,
+    emailVerifiedOnce: verifiedOnce,
+    needsEmailVerification: !verifiedOnce,
     deviceId: DEVICE_ID,
     deviceSlot: 2
   };
@@ -787,15 +1108,44 @@ function startLiveSubscriptions() {
       renderKpis();
       renderFees();
     },
-    onStudents(list) { state.students = list; },
-    onWorkspaceSnapshot(snap) { state.workspaceSnapshot = snap; renderSyncedLessons(); },
+    onStudents(list) {
+      state.students = list;
+      renderKpis();
+      renderStudentsDirectory();
+    },
+    onWorkspaceSnapshot(snap) {
+      state.workspaceSnapshot = snap;
+      if (state.profile && snap?.emailVerifiedOnce === true &&
+          String(snap.verifiedEmail || "").toLowerCase() === String(state.profile.email || "").toLowerCase()) {
+        state.profile.emailVerifiedOnce = true;
+        state.profile.needsEmailVerification = false;
+        el("emailVerifyBanner")?.classList.add("hidden");
+      }
+      renderKpis();
+      renderSyncedLessons();
+      renderTeachersDirectory();
+      renderTimetable();
+      renderQuranLogs();
+      renderAttendanceAndExams();
+      renderStudentsDirectory();
+      renderAnnouncementsAndEvents();
+      renderLibraryDocs();
+      renderInboxMessages();
+      renderSchoolConfigAndBranches();
+    },
     onDirectoryUsers(list) {
       state.directoryUsers = list;
-      if (state.profile?.isOwner) renderOwnerDirectory();
+      if (state.profile?.isOwner) {
+        renderOwnerOverviewStats();
+        renderOwnerDirectory();
+      }
     },
     onDeviceRequests(list) {
       state.deviceRequests = list;
-      if (state.profile?.isOwner) renderOwnerDeviceRequests();
+      if (state.profile?.isOwner) {
+        renderOwnerOverviewStats();
+        renderOwnerDeviceRequests();
+      }
     }
   });
 }
@@ -855,31 +1205,102 @@ function switchTab(tab) {
   if (tab === "quiz") renderQuiz();
 }
 
+function switchClsTab(tab) {
+  state.activeClsTab = tab;
+  document.querySelectorAll("[data-cls-tab]").forEach((b) => b.classList.toggle("active", b.dataset.clsTab === tab));
+  ["subs", "teachers", "schedule", "logs", "exams"].forEach((k) => {
+    el(`cls-pane-${k}`)?.classList.toggle("hidden", k !== tab);
+  });
+}
+
+function switchShTab(tab) {
+  state.activeShTab = tab;
+  document.querySelectorAll("[data-sh-tab]").forEach((b) => b.classList.toggle("active", b.dataset.shTab === tab));
+  ["students", "notices", "docs", "inbox", "config"].forEach((k) => {
+    el(`sh-pane-${k}`)?.classList.toggle("hidden", k !== tab);
+  });
+}
+
+function switchOwTab(tab) {
+  state.activeOwTab = tab;
+  document.querySelectorAll("[data-ow-tab]").forEach((b) => b.classList.toggle("active", b.dataset.owTab === tab));
+  ["overview", "users", "revoked", "devices", "config", "releases"].forEach((k) => {
+    el(`ow-pane-${k}`)?.classList.toggle("hidden", k !== tab);
+  });
+}
+
 function renderAllWorkspace() {
   if (!state.workspaceMounted) return;
   renderKpis();
   renderHomeFeed();
   renderCommunityFeed();
   renderStudySubmissions();
+  renderTeachersDirectory();
   renderSyncedLessons();
+  renderTimetable();
+  renderQuranLogs();
+  renderAttendanceAndExams();
+  renderStudentsDirectory();
+  renderAnnouncementsAndEvents();
+  renderLibraryDocs();
+  renderInboxMessages();
+  renderSchoolConfigAndBranches();
   renderQuiz();
   renderFees();
   renderProfileDetails();
   renderSavedItems();
   if (state.profile?.isOwner) {
+    renderOwnerOverviewStats();
     renderOwnerDirectory();
     renderOwnerRevokedList();
     renderOwnerDeviceRequests();
   }
 }
 
+function getMergedStudents() {
+  const byCode = new Map();
+  const snapStudents = Array.isArray(state.workspaceSnapshot?.students) ? state.workspaceSnapshot.students : [];
+  snapStudents.forEach((s) => {
+    const key = String(s.studentCode || s.id || "").toUpperCase();
+    if (key) byCode.set(key, s);
+  });
+  state.students.forEach((s) => {
+    const key = String(s.studentCode || s.id || "").toUpperCase();
+    if (key) byCode.set(key, { ...(byCode.get(key) || {}), ...s });
+  });
+  return [...byCode.values()];
+}
+
+function countRevokedEntries(reg) {
+  if (!reg) return 0;
+  return (
+    (reg.revokedEmails?.length || 0) +
+    (reg.revokedSchoolIds?.length || 0) +
+    (reg.revokedDeviceIds?.length || 0) +
+    (reg.revokedUserIds?.length || 0)
+  );
+}
+
+function renderOwnerOverviewStats() {
+  if (!state.profile?.isOwner) return;
+  setText("owKpiUsersVal", String(state.directoryUsers.length));
+  setText("owKpiRevokedVal", String(countRevokedEntries(state.revokedRegistry)));
+  const pendingDev = state.deviceRequests.filter((r) => r.status === "PENDING").length;
+  setText("owKpiDevVal", String(pendingDev));
+  setText("owKpiStudentsVal", String(getMergedStudents().length));
+}
+
 function renderKpis() {
   const visiblePosts = state.posts.filter((p) => !state.hiddenPostIds.has(p.id));
   const totalFees = state.payments.reduce((acc, p) => acc + Number(p.amountNgn || 0), 0);
+  const teachersCount = Array.isArray(state.workspaceSnapshot?.teachers) ? state.workspaceSnapshot.teachers.length : 0;
   setText("kpiPostsCount", String(visiblePosts.length));
   setText("kpiSubsCount", String(state.submissions.length));
   setText("kpiFeesTotal", `₦${totalFees.toLocaleString()}`);
   setText("kpiSavedCount", String(state.savedPostIds.size));
+  setText("kpiStudentsCount", String(getMergedStudents().length));
+  setText("kpiTeachersCount", String(teachersCount));
+  if (state.profile?.isOwner) renderOwnerOverviewStats();
 }
 
 function shareUrlForPost(post) {
@@ -974,7 +1395,20 @@ function buildPostCard(post) {
     renderHomeFeed();
   });
 
-  actions.append(likeBtn, intBtn, saveBtn, commentBtn, copyBtn, fwdBtn, waBtn, hideBtn);
+  const expanded = state.expandedPostActions.has(post.id);
+  const moreBtn = make("button", `action-chip${expanded ? " active" : ""}`, expanded ? `${d.lessActionsBtn} ▴` : `${d.moreActionsBtn} ▾`);
+  moreBtn.type = "button";
+  moreBtn.addEventListener("click", () => {
+    if (state.expandedPostActions.has(post.id)) state.expandedPostActions.delete(post.id);
+    else state.expandedPostActions.add(post.id);
+    renderCommunityFeed();
+    renderHomeFeed();
+  });
+
+  actions.append(likeBtn, saveBtn, commentBtn, moreBtn);
+
+  const extraRow = make("div", `feed-actions feed-actions-extra${expanded ? "" : " hidden"}`);
+  extraRow.append(intBtn, copyBtn, fwdBtn, waBtn, hideBtn);
 
   if (state.profile && (post.authorId === state.profile.uid || state.profile.isOwner || state.profile.isAdmin)) {
     const delBtn = make("button", "action-chip danger", d.deleteBtn);
@@ -987,10 +1421,10 @@ function buildPostCard(post) {
         showToast(d.errGeneric);
       }
     });
-    actions.append(delBtn);
+    extraRow.append(delBtn);
   }
 
-  card.append(meta, make("h3", "", post.title || ""), make("p", "", post.caption || ""), actions);
+  card.append(meta, make("h3", "", post.title || ""), make("p", "", post.caption || ""), actions, extraRow);
   return card;
 }
 
@@ -1190,7 +1624,7 @@ function renderStudySubmissions() {
     host.replaceChildren(make("p", "muted", d.emptyStudy));
     return;
   }
-  const canGrade = state.profile && STAFF_ROLES.has(state.profile.role);
+  const canGrade = state.profile && (STAFF_ROLES.has(state.profile.role) || canReviewStudy(state.profile));
 
   host.replaceChildren(
     ...state.submissions.map((sub) => {
@@ -1245,22 +1679,443 @@ function renderStudySubmissions() {
   );
 }
 
-function renderSyncedLessons() {
-  const host = el("syncedLessonsList");
+function renderTeachersDirectory() {
+  const host = el("teacherDirectoryList");
+  const card = el("teacherManageCard");
+  if (card) card.classList.toggle("hidden", !canAddOrManageTeachers(state.profile));
   if (!host) return;
-  const lessons = state.workspaceSnapshot?.classes || state.workspaceSnapshot?.announcements || [];
-  if (!Array.isArray(lessons) || !lessons.length) {
-    host.replaceChildren(make("p", "muted", t().emptyLessons));
+  const d = t();
+  const list = Array.isArray(state.workspaceSnapshot?.teachers) ? state.workspaceSnapshot.teachers : [];
+  if (!list.length) {
+    host.replaceChildren(make("p", "muted", d.teacherEmpty));
     return;
   }
   host.replaceChildren(
-    ...lessons.slice(0, 12).map((item) => {
+    ...list.map((tr) => {
       const row = make("div", "feed-item");
+      const meta = make("div", "feed-meta");
+      meta.append(
+        make("strong", "", tr.fullName || trRole("TEACHER")),
+        make("span", "feed-badge", tr.assignedClassesSummary || trRole("TEACHER"))
+      );
       row.append(
-        make("strong", "", item.name || item.title || t().syncedLessons),
-        make("p", "muted", item.description || item.body || item.teacherName || "")
+        meta,
+        make("small", "muted", [tr.email, tr.phone, tr.qualifications].filter(Boolean).join(" • "))
+      );
+      if (state.profile?.isOwner) {
+        const actions = make("div", "feed-actions");
+        const delBtn = make("button", "action-chip danger", d.deleteBtn);
+        delBtn.type = "button";
+        delBtn.addEventListener("click", async () => {
+          try {
+            await deleteTeacherRecord(state.profile, tr.id);
+            showToast(d.teacherDeletedOk);
+          } catch (_) {
+            showToast(d.errGeneric);
+          }
+        });
+        actions.append(delBtn);
+        row.append(actions);
+      }
+      return row;
+    })
+  );
+}
+
+function renderSyncedLessons() {
+  const host = el("syncedLessonsList");
+  if (!host) return;
+  const d = t();
+  const classes = Array.isArray(state.workspaceSnapshot?.classes) ? state.workspaceSnapshot.classes : [];
+  if (!classes.length) {
+    host.replaceChildren(make("p", "muted", d.emptyLessons));
+    return;
+  }
+  host.replaceChildren(
+    ...classes.map((item) => {
+      const row = make("div", "feed-item");
+      const meta = make("div", "feed-meta");
+      meta.append(
+        make("strong", "", item.name || item.className || d.syncedLessons),
+        make("span", "feed-badge", item.levelName || item.learningLevelName || `${item.capacity || 30}`)
+      );
+      row.append(meta, make("small", "muted", [item.teacherName, item.description].filter(Boolean).join(" • ")));
+      if (state.profile?.isOwner) {
+        const actions = make("div", "feed-actions");
+        const delBtn = make("button", "action-chip danger", d.deleteBtn);
+        delBtn.type = "button";
+        delBtn.addEventListener("click", async () => {
+          try {
+            await deleteLiveStateCollectionRecord(state.profile, "classes", item.id || item.name);
+            showToast(d.recordDeletedOk);
+          } catch (_) { showToast(d.errGeneric); }
+        });
+        actions.append(delBtn);
+        row.append(actions);
+      }
+      return row;
+    })
+  );
+}
+
+function renderTimetable() {
+  const host = el("timetableList");
+  if (!host) return;
+  const d = t();
+  const slots = Array.isArray(state.workspaceSnapshot?.timetableSlots) ? state.workspaceSnapshot.timetableSlots : [];
+  if (!slots.length) {
+    host.replaceChildren(make("p", "muted", d.emptyTimetable));
+    return;
+  }
+  host.replaceChildren(
+    ...slots.map((s) => {
+      const row = make("div", "feed-item");
+      const meta = make("div", "feed-meta");
+      meta.append(
+        make("strong", "", `${s.subjectName || s.title || d.clsTimetable} • ${s.className || ""}`),
+        make("span", "feed-badge", `${s.dayOfWeek || ""} ${s.startTime || ""}-${s.endTime || ""}`.trim())
+      );
+      row.append(meta, make("small", "muted", s.teacherName || ""));
+      return row;
+    })
+  );
+}
+
+function renderQuranLogs() {
+  const host = el("quranLogsList");
+  if (!host) return;
+  const d = t();
+  const hifz = Array.isArray(state.workspaceSnapshot?.hifzRecords) ? state.workspaceSnapshot.hifzRecords : [];
+  const reading = Array.isArray(state.workspaceSnapshot?.readingLogs) ? state.workspaceSnapshot.readingLogs : [];
+  const murajaah = Array.isArray(state.workspaceSnapshot?.murajaahLogs) ? state.workspaceSnapshot.murajaahLogs : [];
+  const merged = [
+    ...hifz.map((r) => ({ ...r, _kind: "HIFZ" })),
+    ...reading.map((r) => ({ ...r, _kind: "QURAN_READING" })),
+    ...murajaah.map((r) => ({ ...r, _kind: "MURAJAAH" }))
+  ];
+  if (!merged.length) {
+    host.replaceChildren(make("p", "muted", d.emptyLogs));
+    return;
+  }
+  host.replaceChildren(
+    ...merged.slice(0, 60).map((r) => {
+      const row = make("div", "feed-item");
+      const meta = make("div", "feed-meta");
+      meta.append(
+        make("strong", "", `${r.studentName || r.studentCode || ""} (${r.studentCode || ""})`),
+        make("span", "feed-badge", trStudyCat(r._kind))
+      );
+      row.append(
+        meta,
+        make("small", "muted", [r.surahName || r.surah, r.ayahRange || r.pages, r.quality || r.grade, r.dateLabel].filter(Boolean).join(" • "))
+      );
+      if (state.profile?.isOwner && r.id) {
+        const col = r._kind === "QURAN_READING" ? "readingLogs" : (r._kind === "MURAJAAH" ? "murajaahLogs" : "hifzRecords");
+        const actions = make("div", "feed-actions");
+        const delBtn = make("button", "action-chip danger", d.deleteBtn);
+        delBtn.type = "button";
+        delBtn.addEventListener("click", async () => {
+          try {
+            await deleteLiveStateCollectionRecord(state.profile, col, r.id);
+            showToast(d.recordDeletedOk);
+          } catch (_) { showToast(d.errGeneric); }
+        });
+        actions.append(delBtn);
+        row.append(actions);
+      }
+      return row;
+    })
+  );
+}
+
+function renderAttendanceAndExams() {
+  const attHost = el("attendanceList");
+  const exHost = el("examsList");
+  const d = t();
+  if (attHost) {
+    const att = Array.isArray(state.workspaceSnapshot?.attendance) ? state.workspaceSnapshot.attendance : [];
+    if (!att.length) {
+      attHost.replaceChildren(make("p", "muted", d.emptyExams));
+    } else {
+      attHost.replaceChildren(
+        ...att.slice(0, 40).map((a) => {
+          const row = make("div", "feed-item");
+          const meta = make("div", "feed-meta");
+          meta.append(
+            make("strong", "", `${a.studentName || a.studentCode || ""}`),
+            make("span", "feed-badge", a.status || "PRESENT")
+          );
+          row.append(meta, make("small", "muted", [a.className, a.dateLabel].filter(Boolean).join(" • ")));
+          return row;
+        })
+      );
+    }
+  }
+  if (exHost) {
+    const exams = Array.isArray(state.workspaceSnapshot?.exams) ? state.workspaceSnapshot.exams : [];
+    if (!exams.length) {
+      exHost.replaceChildren(make("p", "muted", d.emptyExams));
+    } else {
+      exHost.replaceChildren(
+        ...exams.map((ex) => {
+          const row = make("div", "feed-item");
+          const meta = make("div", "feed-meta");
+          meta.append(
+            make("strong", "", ex.title || ex.examName || d.clsExams),
+            make("span", "feed-badge", `${ex.maxScore || 100}`)
+          );
+          row.append(meta, make("small", "muted", [ex.className, ex.examDate].filter(Boolean).join(" • ")));
+          if (state.profile?.isOwner && ex.id) {
+            const actions = make("div", "feed-actions");
+            const delBtn = make("button", "action-chip danger", d.deleteBtn);
+            delBtn.type = "button";
+            delBtn.addEventListener("click", async () => {
+              try {
+                await deleteLiveStateCollectionRecord(state.profile, "exams", ex.id);
+                showToast(d.recordDeletedOk);
+              } catch (_) { showToast(d.errGeneric); }
+            });
+            actions.append(delBtn);
+            row.append(actions);
+          }
+          return row;
+        })
+      );
+    }
+  }
+}
+
+function renderStudentsDirectory(filterOverride) {
+  const host = el("studentsDirList");
+  if (!host) return;
+  const d = t();
+  const q = String(filterOverride !== undefined ? filterOverride : (el("studentSearchInput")?.value || "")).trim().toLowerCase();
+  const all = getMergedStudents();
+  setText("studentsCountPill", String(all.length));
+  const filtered = all.filter((s) =>
+    !q || `${s.fullName || ""} ${s.studentCode || ""} ${s.className || ""} ${s.parentName || ""}`.toLowerCase().includes(q)
+  );
+  if (!filtered.length) {
+    host.replaceChildren(make("p", "muted", all.length ? d.noResultsFound : d.emptyStudents));
+    return;
+  }
+  host.replaceChildren(
+    ...filtered.map((s) => {
+      const row = make("div", "feed-item");
+      const meta = make("div", "feed-meta");
+      meta.append(
+        make("strong", "", `${s.fullName || s.studentCode} (${s.studentCode || ""})`),
+        make("span", "feed-badge status-active", s.learningLevelName || s.status || d.activeState)
+      );
+      row.append(
+        meta,
+        make("small", "muted", [s.className, s.branchName, s.parentName, s.parentPhone, Number(s.arrearsBalanceNgn || 0) > 0 ? `₦${Number(s.arrearsBalanceNgn).toLocaleString()}` : ""].filter(Boolean).join(" • "))
+      );
+      if (state.profile?.isOwner) {
+        const actions = make("div", "feed-actions");
+        const delBtn = make("button", "action-chip danger", d.deleteBtn);
+        delBtn.type = "button";
+        delBtn.addEventListener("click", async () => {
+          try {
+            await deleteStudentCloudRecord(state.profile, s.studentCode || s.id);
+            showToast(d.studentDeletedOk);
+          } catch (_) { showToast(d.errGeneric); }
+        });
+        actions.append(delBtn);
+        row.append(actions);
+      }
+      return row;
+    })
+  );
+}
+
+function renderAnnouncementsAndEvents() {
+  const annHost = el("announcementsList");
+  const evHost = el("calendarEventsList");
+  const d = t();
+  if (annHost) {
+    const list = Array.isArray(state.workspaceSnapshot?.announcements) ? state.workspaceSnapshot.announcements : [];
+    if (!list.length) {
+      annHost.replaceChildren(make("p", "muted", d.emptyAnnouncements));
+    } else {
+      annHost.replaceChildren(
+        ...list.map((a) => {
+          const row = make("div", "feed-item");
+          const meta = make("div", "feed-meta");
+          meta.append(
+            make("strong", "", a.title || d.shAnnouncements),
+            make("span", "feed-badge", a.category || d.activeState)
+          );
+          row.append(meta, make("p", "", a.body || a.message || ""));
+          if (state.profile?.isOwner && a.id) {
+            const actions = make("div", "feed-actions");
+            const delBtn = make("button", "action-chip danger", d.deleteBtn);
+            delBtn.type = "button";
+            delBtn.addEventListener("click", async () => {
+              try {
+                await deleteLiveStateCollectionRecord(state.profile, "announcements", a.id);
+                showToast(d.recordDeletedOk);
+              } catch (_) { showToast(d.errGeneric); }
+            });
+            actions.append(delBtn);
+            row.append(actions);
+          }
+          return row;
+        })
+      );
+    }
+  }
+  if (evHost) {
+    const events = Array.isArray(state.workspaceSnapshot?.calendarEvents) ? state.workspaceSnapshot.calendarEvents : [];
+    if (!events.length) {
+      evHost.replaceChildren(make("p", "muted", d.emptyAnnouncements));
+    } else {
+      evHost.replaceChildren(
+        ...events.map((ev) => {
+          const row = make("div", "feed-item");
+          const meta = make("div", "feed-meta");
+          meta.append(make("strong", "", ev.title || ""), make("span", "feed-badge", ev.dateLabel || ev.eventDate || ""));
+          row.append(meta, make("small", "muted", ev.description || ev.location || ""));
+          return row;
+        })
+      );
+    }
+  }
+}
+
+function renderLibraryDocs() {
+  const host = el("libraryDocsList");
+  if (!host) return;
+  const d = t();
+  const docs = Array.isArray(state.workspaceSnapshot?.schoolDocuments) ? state.workspaceSnapshot.schoolDocuments : [];
+  if (!docs.length) {
+    host.replaceChildren(make("p", "muted", d.emptyDocs));
+    return;
+  }
+  host.replaceChildren(
+    ...docs.map((docItem) => {
+      const row = make("div", "feed-item");
+      const meta = make("div", "feed-meta");
+      meta.append(
+        make("strong", "", docItem.title || d.shDocs),
+        make("span", "feed-badge", docItem.category || d.shDocs)
+      );
+      row.append(meta, make("p", "", docItem.content || docItem.body || docItem.summary || ""));
+      if (state.profile?.isOwner && docItem.id) {
+        const actions = make("div", "feed-actions");
+        const delBtn = make("button", "action-chip danger", d.deleteBtn);
+        delBtn.type = "button";
+        delBtn.addEventListener("click", async () => {
+          try {
+            await deleteLiveStateCollectionRecord(state.profile, "schoolDocuments", docItem.id);
+            showToast(d.recordDeletedOk);
+          } catch (_) { showToast(d.errGeneric); }
+        });
+        actions.append(delBtn);
+        row.append(actions);
+      }
+      return row;
+    })
+  );
+}
+
+function renderInboxMessages() {
+  const host = el("inboxMessagesList");
+  if (!host) return;
+  const d = t();
+  const msgs = Array.isArray(state.workspaceSnapshot?.messages) ? state.workspaceSnapshot.messages : [];
+  if (!msgs.length) {
+    host.replaceChildren(make("p", "muted", d.emptyInbox));
+    return;
+  }
+  host.replaceChildren(
+    ...msgs.slice(0, 50).map((m) => {
+      const row = make("div", "feed-item");
+      const meta = make("div", "feed-meta");
+      meta.append(
+        make("strong", "", m.subject || m.senderName || d.shInbox),
+        make("span", "feed-badge", m.timestampLabel || trRole(m.senderRole || "MEMBER"))
+      );
+      row.append(
+        meta,
+        make("small", "muted", `${m.senderName || ""} → ${m.recipientName || ""}`),
+        make("p", "", m.body || "")
       );
       return row;
+    })
+  );
+}
+
+function renderSchoolConfigAndBranches() {
+  const sumHost = el("schoolConfigSummary");
+  const brHost = el("branchesList");
+  const d = t();
+  const cfg = state.workspaceSnapshot?.schoolConfig && typeof state.workspaceSnapshot.schoolConfig === "object"
+    ? state.workspaceSnapshot.schoolConfig
+    : {};
+  if (sumHost) {
+    const pairs = [
+      [d.lblSchoolName, cfg.schoolName || "DARUL HIKAM01"],
+      [d.lblMotto, cfg.motto || "Knowledge Is Light"],
+      [d.lblPhone, cfg.phone || d.noneLabel],
+      [d.lblAcademicYear, cfg.academicYear || d.noneLabel],
+      [d.lblAddress, cfg.address || d.noneLabel],
+      [d.lblBankName, cfg.bankName || d.noneLabel],
+      [d.lblBankAcct, cfg.bankAccountNumber || d.noneLabel]
+    ];
+    sumHost.replaceChildren(
+      ...pairs.map(([k, v]) => {
+        const card = make("div", "profile-item");
+        card.append(make("small", "", k), make("strong", "", v));
+        return card;
+      })
+    );
+  }
+  if (state.profile?.isOwner) {
+    const fill = (id, val) => { const node = el(id); if (node && !node.value && val) node.value = String(val); };
+    fill("cfgNameInput", cfg.schoolName);
+    fill("cfgMottoInput", cfg.motto);
+    fill("cfgPhoneInput", cfg.phone);
+    fill("cfgYearInput", cfg.academicYear);
+    fill("cfgAddressInput", cfg.address);
+    fill("cfgBankInput", cfg.bankName);
+    fill("cfgAcctInput", cfg.bankAccountNumber);
+  }
+  if (brHost) {
+    const branches = Array.isArray(state.workspaceSnapshot?.branches) ? state.workspaceSnapshot.branches : [];
+    if (!branches.length) {
+      brHost.replaceChildren(make("p", "muted", d.emptyBranches));
+    } else {
+      brHost.replaceChildren(
+        ...branches.map((br) => {
+          const row = make("div", "feed-item");
+          const meta = make("div", "feed-meta");
+          meta.append(make("strong", "", br.name || br.branchName || ""), make("span", "feed-badge", br.code || ""));
+          row.append(meta, make("small", "muted", [br.address, br.phone].filter(Boolean).join(" • ")));
+          return row;
+        })
+      );
+    }
+  }
+}
+
+function renderOwnerPermsCheckboxes() {
+  const host = el("ownerPermsCheckboxes");
+  if (!host) return;
+  const roleVal = el("ownerUserRoleSelect")?.value || "DIRECTOR";
+  const defaults = new Set(ROLE_DEFAULT_PERMISSIONS[roleVal] || []);
+  const isBlockedStudentRole = WEB_BLOCKED_STUDENT_CREATE_ROLES.has(roleVal);
+  host.replaceChildren(
+    ...DELEGATED_PERMISSION_KEYS.map((perm) => {
+      const lbl = make("label", "perm-chip");
+      const chk = make("input", "");
+      chk.type = "checkbox";
+      chk.value = perm;
+      const disabled = isBlockedStudentRole && perm === "MANAGE_STUDENTS";
+      chk.disabled = disabled;
+      chk.checked = !disabled && defaults.has(perm);
+      lbl.append(chk, make("span", "", perm.replace(/_/g, " ")));
+      return lbl;
     })
   );
 }
@@ -1309,6 +2164,11 @@ function renderQuiz() {
   }
 
   const q = list[state.quizIndex];
+  const pct = Math.round(((state.quizIndex + 1) / list.length) * 100);
+  const track = make("div", "quiz-progress-track");
+  const fill = make("div", "quiz-progress-fill");
+  fill.style.width = `${pct}%`;
+  track.append(fill);
   const progress = make("small", "muted", `${state.quizIndex + 1} / ${list.length} • ${d.quizScore}: ${state.quizScore}`);
   const optionsBox = make("div", "stack-form");
   const feedback = make("div", "alert-box hidden");
@@ -1341,7 +2201,7 @@ function renderQuiz() {
     optionsBox.append(optBtn);
   });
 
-  host.replaceChildren(progress, make("h3", "", q.q), optionsBox, feedback);
+  host.replaceChildren(track, progress, make("h3", "", q.q), optionsBox, feedback);
 }
 
 // ---------- FEES & LOCALIZED RECEIPTS ----------
@@ -1373,18 +2233,22 @@ function printReceiptWindow(pay) {
   win.print();
 }
 
-function renderFees() {
+function renderFees(filterOverride) {
   const host = el("feesList");
   if (!host) return;
   const d = t();
   const total = state.payments.reduce((acc, p) => acc + Number(p.amountNgn || 0), 0);
   setText("feesTotalPill", `₦${total.toLocaleString()}`);
-  if (!state.payments.length) {
-    host.replaceChildren(make("p", "muted", d.emptyFees));
+  const q = String(filterOverride !== undefined ? filterOverride : (el("feeSearchInput")?.value || "")).trim().toLowerCase();
+  const visible = state.payments.filter((pay) =>
+    !q || `${pay.studentName || ""} ${pay.studentCode || ""} ${pay.receiptNumber || ""} ${trFeeType(pay.feeType)} ${pay.feePeriodKey || ""}`.toLowerCase().includes(q)
+  );
+  if (!visible.length) {
+    host.replaceChildren(make("p", "muted", state.payments.length ? d.noResultsFound : d.emptyFees));
     return;
   }
   host.replaceChildren(
-    ...state.payments.map((pay) => {
+    ...visible.map((pay) => {
       const row = make("div", "feed-item");
       const meta = make("div", "feed-meta");
       meta.append(
@@ -1419,11 +2283,20 @@ function renderProfileDetails() {
   if (!host || !p) return;
   const d = t();
   const slotText = p.deviceSlot === 2 ? d.deviceSlot2 : d.deviceSlot1;
+  const verifyText = p.emailVerifiedOnce ? d.emailVerifiedOnceBadge : d.emailVerifyPending;
+  const permsText = p.isOwner
+    ? trRole("SUPER_ADMIN")
+    : (Array.isArray(p.delegatedPermissions) && p.delegatedPermissions.length
+        ? p.delegatedPermissions.join(", ")
+        : d.noneLabel);
   const items = [
     [d.profileNameLbl, p.fullName],
     [d.profileIdLbl, p.schoolIdNo],
     [d.profileEmailLbl, p.email],
     [d.profileRoleLbl, trRole(p.role)],
+    [d.verifyStatusLbl, verifyText],
+    [d.screenshotPolicyLbl, p.isOwner ? d.screenshotAllowedOwner : d.screenshotBlockedAll],
+    [d.delegatedPermsLbl, permsText],
     [d.profileDeviceLbl, `${slotText} • ${DEVICE_ID}`]
   ];
   host.replaceChildren(
@@ -1453,24 +2326,21 @@ function renderSavedItems() {
 }
 
 // ---------- OWNER COMMAND ----------
-function renderOwnerDirectory() {
+function renderOwnerDirectory(filterOverride) {
   const host = el("ownerDirectoryList");
   if (!host) return;
   const d = t();
-  if (!state.directoryUsers.length) {
-    host.replaceChildren(make("p", "muted", d.emptyPosts));
+  const q = String(filterOverride !== undefined ? filterOverride : (el("ownerDirSearchInput")?.value || "")).trim().toLowerCase();
+  const filtered = state.directoryUsers.filter((u) =>
+    !q || `${u.fullName || ""} ${u.email || ""} ${u.schoolIdNo || ""} ${trRole(u.role || "MEMBER")}`.toLowerCase().includes(q)
+  );
+  setText("ownerDirCountPill", `${filtered.length}/${state.directoryUsers.length}`);
+  if (!filtered.length) {
+    host.replaceChildren(make("p", "muted", state.directoryUsers.length ? d.noResultsFound : d.emptyPosts));
     return;
   }
   host.replaceChildren(
-    ...state.directoryUsers.map((u) => {
-      const row = make("div", "feed-item");
-      const meta = make("div", "feed-meta");
-      meta.append(
-        make("strong", "", `${u.fullName || u.email} (${u.schoolIdNo || d.noneLabel})`),
-        make("span", "feed-badge", `${trRole(u.role || "MEMBER")} • ${u.activeStatus === false ? d.blockedState : d.activeState}`)
-      );
-      row.append(meta, make("small", "muted", u.email || u.id));
-      const actions = make("div", "feed-actions");
+    ...filtered.map((u) => {
       const isRevoked = Boolean(
         checkIdentityRevoked(state.revokedRegistry, {
           email: u.email,
@@ -1478,21 +2348,38 @@ function renderOwnerDirectory() {
           uid: u.id
         })
       );
-      const toggleBtn = make("button", `action-chip${isRevoked ? "" : " danger"}`, isRevoked ? d.unblockBtn : d.blockBtn);
+      // Fix Screenshot 3 inconsistency: unified status check across badge AND action button
+      const isBlocked = isRevoked || u.activeStatus === false;
+      const row = make("div", "feed-item");
+      const meta = make("div", "feed-meta");
+      meta.append(
+        make("strong", "", `${u.fullName || u.email} (${u.schoolIdNo || d.noneLabel})`),
+        make(
+          "span",
+          `feed-badge ${isBlocked ? "status-blocked" : "status-active"}`,
+          `${trRole(u.role || "MEMBER")} • ${isBlocked ? d.blockedState : d.activeState}`
+        )
+      );
+      row.append(meta, make("small", "muted", u.email || u.id));
+      const actions = make("div", "feed-actions");
+      const toggleBtn = make("button", `action-chip${isBlocked ? " active" : " danger"}`, isBlocked ? d.unblockBtn : d.blockBtn);
       toggleBtn.type = "button";
       toggleBtn.addEventListener("click", async () => {
         try {
           const next = mutateRevokedRegistry(state.revokedRegistry, {
-            action: isRevoked ? "unrevoke" : "revoke",
+            action: isBlocked ? "unrevoke" : "revoke",
             email: u.email || "",
             schoolId: u.schoolIdNo || "",
             userId: u.id
           });
           await publishRevokedRegistryDoc(next);
+          await setDirectoryUserActiveStatus(u.id, isBlocked);
+          u.activeStatus = isBlocked;
           state.revokedRegistry = next;
+          renderOwnerOverviewStats();
           renderOwnerDirectory();
           renderOwnerRevokedList();
-          showToast(isRevoked ? d.unblockedOk : d.blockedOk);
+          showToast(isBlocked ? d.unblockedOk : d.blockedOk);
         } catch (_) {
           showToast(d.errGeneric);
         }
@@ -1509,27 +2396,46 @@ function renderOwnerRevokedList() {
   if (!host) return;
   const d = t();
   const reg = state.revokedRegistry;
-  const rows = [];
-  reg.revokedEmails.forEach((v) => rows.push(["email", v]));
-  reg.revokedSchoolIds.forEach((v) => rows.push(["schoolId", v]));
-  reg.revokedDeviceIds.forEach((v) => rows.push(["deviceId", v]));
-  reg.revokedUserIds.forEach((v) => rows.push(["userId", v]));
+  const allRows = [];
+  reg.revokedEmails.forEach((v) => allRows.push(["email", v]));
+  reg.revokedSchoolIds.forEach((v) => allRows.push(["schoolId", v]));
+  reg.revokedDeviceIds.forEach((v) => allRows.push(["deviceId", v]));
+  reg.revokedUserIds.forEach((v) => allRows.push(["userId", v]));
 
-  if (!rows.length) {
-    host.replaceChildren(make("p", "muted", d.noneLabel));
+  const q = String(el("ownerRevSearchInput")?.value || "").trim().toLowerCase();
+  const filtered = allRows.filter(([kind, val]) => {
+    if (state.revFilter !== "all" && kind !== state.revFilter) return false;
+    if (q && !`${trRevokeKind(kind)} ${val}`.toLowerCase().includes(q)) return false;
+    return true;
+  });
+  setText("ownerRevCountPill", String(filtered.length));
+
+  const showMoreBtn = el("ownerRevShowMoreBtn");
+  if (showMoreBtn) {
+    const hasMore = filtered.length > state.revLimit;
+    showMoreBtn.classList.toggle("hidden", !hasMore);
+    if (hasMore) showMoreBtn.textContent = `${d.showMoreBtn} (${filtered.length - state.revLimit})`;
+  }
+
+  if (!filtered.length) {
+    host.replaceChildren(make("p", "muted", allRows.length ? d.noResultsFound : d.noneLabel));
     return;
   }
+  const visible = filtered.slice(0, state.revLimit);
   host.replaceChildren(
-    ...rows.map(([kind, val]) => {
+    ...visible.map(([kind, val]) => {
       const item = make("div", "recipient-row");
-      item.append(make("span", "", `${trRevokeKind(kind)}: ${val}`));
+      const labelWrap = make("div", "rev-entry-label");
+      labelWrap.append(make("span", "feed-badge status-blocked", trRevokeKind(kind)), make("strong", "", val));
       const unBtn = make("button", "btn btn-primary btn-sm", d.unblockBtn);
       unBtn.type = "button";
       unBtn.addEventListener("click", async () => {
         try {
           const next = mutateRevokedRegistry(state.revokedRegistry, { action: "unrevoke", [kind]: val });
           await publishRevokedRegistryDoc(next);
+          if (kind === "userId") await setDirectoryUserActiveStatus(val, true);
           state.revokedRegistry = next;
+          renderOwnerOverviewStats();
           renderOwnerRevokedList();
           renderOwnerDirectory();
           showToast(d.unblockedOk);
@@ -1537,7 +2443,7 @@ function renderOwnerRevokedList() {
           showToast(d.errGeneric);
         }
       });
-      item.append(unBtn);
+      item.append(labelWrap, unBtn);
       return item;
     })
   );
@@ -1637,6 +2543,10 @@ function renderAssistantMessages() {
 
 // ---------- PRE-LOGIN / GLOBAL EVENT BINDINGS ----------
 function bindPreLoginEvents() {
+  el("headerLogoBtn")?.addEventListener("click", () => {
+    if (state.workspaceMounted && state.profile) switchTab("home");
+    else window.scrollTo({ top: 0, behavior: "smooth" });
+  });
   el("langSelect")?.addEventListener("change", (e) => {
     state.lang = e.target.value;
     writeStr(STORAGE_KEYS.lang, state.lang);
@@ -1659,6 +2569,17 @@ function bindPreLoginEvents() {
     const pw = el("loginPassword");
     if (pw) pw.type = pw.type === "password" ? "text" : "password";
   });
+  const refreshPreLoginVerifiedPill = () => {
+    const pill = el("emailVerifiedOncePill");
+    if (!pill) return;
+    const eVal = el("loginEmail")?.value || "";
+    const idVal = el("loginSchoolId")?.value || "";
+    const ok = Boolean(eVal.includes("@") && idVal.trim().length >= 3 && hasMatchingOneTimeVerification(idVal, eVal));
+    pill.textContent = ok ? `✓ ${t().emailVerifiedOnceBadge}` : "";
+    pill.classList.toggle("hidden", !ok);
+  };
+  el("loginEmail")?.addEventListener("input", refreshPreLoginVerifiedPill);
+  el("loginSchoolId")?.addEventListener("input", refreshPreLoginVerifiedPill);
   el("loginForm")?.addEventListener("submit", (e) => {
     e.preventDefault();
     handleLoginSubmit("password");
@@ -1831,6 +2752,27 @@ function bindWorkspaceEvents() {
 
   document.querySelectorAll(".tab-btn").forEach((b) => b.addEventListener("click", () => switchTab(b.dataset.tab)));
   document.querySelectorAll("[data-open-tab]").forEach((tile) => tile.addEventListener("click", () => switchTab(tile.dataset.openTab)));
+  document.querySelectorAll("[data-cls-tab]").forEach((b) => b.addEventListener("click", () => switchClsTab(b.dataset.clsTab)));
+  document.querySelectorAll("[data-sh-tab]").forEach((b) => b.addEventListener("click", () => switchShTab(b.dataset.shTab)));
+  document.querySelectorAll("[data-ow-tab]").forEach((b) => b.addEventListener("click", () => switchOwTab(b.dataset.owTab)));
+  document.querySelectorAll("[data-rev-filter]").forEach((b) => b.addEventListener("click", () => {
+    state.revFilter = b.dataset.revFilter || "all";
+    state.revLimit = 15;
+    document.querySelectorAll("[data-rev-filter]").forEach((x) => x.classList.toggle("active", x.dataset.revFilter === state.revFilter));
+    renderOwnerRevokedList();
+  }));
+  el("ownerDirSearchInput")?.addEventListener("input", (e) => renderOwnerDirectory(e.target.value));
+  el("ownerRevSearchInput")?.addEventListener("input", () => {
+    state.revLimit = 15;
+    renderOwnerRevokedList();
+  });
+  el("ownerRevShowMoreBtn")?.addEventListener("click", () => {
+    state.revLimit += 25;
+    renderOwnerRevokedList();
+  });
+  el("studentSearchInput")?.addEventListener("input", (e) => renderStudentsDirectory(e.target.value));
+  el("feeSearchInput")?.addEventListener("input", (e) => renderFees(e.target.value));
+  el("ownerUserRoleSelect")?.addEventListener("change", () => renderOwnerPermsCheckboxes());
 
   const toggleFullscreen = (target) => {
     if (!document.fullscreenElement) (target || document.documentElement).requestFullscreen?.().catch(() => {});
@@ -1922,9 +2864,170 @@ function bindWorkspaceEvents() {
     }
   });
 
+  el("sendVerifyEmailBtn")?.addEventListener("click", async () => {
+    if (!state.profile) return;
+    try {
+      const alreadyVerified = await reloadCurrentAuthUserVerified();
+      if (alreadyVerified) {
+        state.profile.emailVerified = true;
+        state.profile.emailVerifiedOnce = true;
+        state.profile.needsEmailVerification = false;
+        await syncEmailVerificationToLiveState(state.profile);
+        el("emailVerifyBanner")?.classList.add("hidden");
+        renderProfileDetails();
+        showToast(t().emailVerifiedOnceBadge);
+        return;
+      }
+      await sendOneTimeVerificationEmail();
+      showToast(t().emailVerifySent);
+    } catch (_) {
+      showToast(t().errGeneric);
+    }
+  });
+
+  el("teacherAddForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!state.profile || !canAddOrManageTeachers(state.profile)) {
+      showToast(t().teacherAccessDenied);
+      return;
+    }
+    try {
+      await saveTeacherRecord(state.profile, {
+        fullName: el("teacherNameInput")?.value || "",
+        phone: el("teacherPhoneInput")?.value || "",
+        email: el("teacherEmailInput")?.value || "",
+        qualifications: el("teacherQualInput")?.value || "",
+        assignedClassesSummary: el("teacherClassesInput")?.value || ""
+      });
+      e.target.reset();
+      showToast(t().teacherSavedOk);
+    } catch (_) {
+      showToast(t().errGeneric);
+    }
+  });
+
+  el("classAddForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!state.profile) return;
+    try {
+      await saveLiveStateCollectionRecord(state.profile, "classes", {
+        name: el("newClassNameInput")?.value || "",
+        levelName: el("newClassLevelInput")?.value || "",
+        teacherName: el("newClassTeacherInput")?.value || "",
+        capacity: Math.max(1, Number(el("newClassCapInput")?.value || 30))
+      });
+      e.target.reset();
+      showToast(t().recordSavedOk);
+    } catch (_) { showToast(t().errGeneric); }
+  });
+
+  el("hifzAddForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!state.profile) return;
+    try {
+      await saveLiveStateCollectionRecord(state.profile, "hifzRecords", {
+        studentCode: normalizeSchoolId(el("logStudentCodeInput")?.value || ""),
+        studentName: el("logStudentNameInput")?.value || "",
+        surahName: el("logSurahInput")?.value || "",
+        ayahRange: el("logAyahsInput")?.value || "",
+        quality: el("logQualityInput")?.value || "",
+        dateLabel: new Date().toLocaleDateString()
+      });
+      e.target.reset();
+      showToast(t().recordSavedOk);
+    } catch (_) { showToast(t().errGeneric); }
+  });
+
+  el("examAddForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!state.profile) return;
+    try {
+      await saveLiveStateCollectionRecord(state.profile, "exams", {
+        title: el("examTitleInput")?.value || "",
+        className: el("examClassInput")?.value || "",
+        examDate: el("examDateInput")?.value || "",
+        maxScore: Math.max(1, Number(el("examMaxInput")?.value || 100))
+      });
+      e.target.reset();
+      showToast(t().recordSavedOk);
+    } catch (_) { showToast(t().errGeneric); }
+  });
+
+  el("studentAddForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!state.profile || !canCreateStudentsOnWeb(state.profile)) {
+      showToast(t().studentWebBlockedErr);
+      return;
+    }
+    try {
+      await saveStudentCloudAndSnapshot(state.profile, {
+        studentCode: el("stCodeInput")?.value || "",
+        fullName: el("stNameInput")?.value || "",
+        gender: el("stGenderSelect")?.value || "Male",
+        learningLevelName: el("stLevelInput")?.value || "Hifz",
+        className: el("stClassInput")?.value || "",
+        branchName: el("stBranchInput")?.value || "Main Branch",
+        parentName: el("stParentInput")?.value || "",
+        parentPhone: el("stPhoneInput")?.value || "",
+        arrearsBalanceNgn: el("stArrearsInput")?.value || 0
+      });
+      e.target.reset();
+      showToast(t().studentSavedOk);
+    } catch (err) {
+      showToast(err?.code === "WEB_STUDENT_CREATION_BLOCKED" ? t().studentWebBlockedErr : t().errGeneric);
+    }
+  });
+
+  el("annAddForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!state.profile) return;
+    try {
+      await saveLiveStateCollectionRecord(state.profile, "announcements", {
+        title: el("annTitleInput")?.value || "",
+        category: el("annCatInput")?.value || "Notice",
+        body: el("annBodyInput")?.value || "",
+        dateLabel: new Date().toLocaleDateString()
+      });
+      e.target.reset();
+      showToast(t().recordSavedOk);
+    } catch (_) { showToast(t().errGeneric); }
+  });
+
+  el("docAddForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!state.profile) return;
+    try {
+      await saveLiveStateCollectionRecord(state.profile, "schoolDocuments", {
+        title: el("docTitleInput")?.value || "",
+        category: el("docCatInput")?.value || "Library",
+        content: el("docBodyInput")?.value || "",
+        dateLabel: new Date().toLocaleDateString()
+      });
+      e.target.reset();
+      showToast(t().recordSavedOk);
+    } catch (_) { showToast(t().errGeneric); }
+  });
+
+  el("schoolConfigForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!state.profile?.isOwner) return;
+    try {
+      await saveSchoolConfigInLiveState(state.profile, {
+        schoolName: el("cfgNameInput")?.value || "",
+        motto: el("cfgMottoInput")?.value || "",
+        phone: el("cfgPhoneInput")?.value || "",
+        academicYear: el("cfgYearInput")?.value || "",
+        address: el("cfgAddressInput")?.value || "",
+        bankName: el("cfgBankInput")?.value || "",
+        bankAccountNumber: el("cfgAcctInput")?.value || ""
+      });
+      showToast(t().configSavedOk);
+    } catch (_) { showToast(t().errGeneric); }
+  });
+
   el("feeAddForm")?.addEventListener("submit", async (e) => {
     e.preventDefault();
-    if (!state.profile || !FINANCE_ROLES.has(state.profile.role)) return;
+    if (!state.profile || !(FINANCE_ROLES.has(state.profile.role) || canCollectFees(state.profile))) return;
     try {
       const rcp = await createFeePaymentDoc(state.profile, {
         studentCode: el("feeStudentCode")?.value || "",
@@ -1989,27 +3092,65 @@ function bindWorkspaceEvents() {
     const pwIn = el("ownerPasswordInput");
     if (pwIn) pwIn.value = generateSecurePassword(10);
   });
+  el("exportBackupBtn")?.addEventListener("click", () => {
+    if (!state.profile?.isOwner) return;
+    const payload = {
+      app: "DH 01",
+      owner: OWNER_USERNAME,
+      exportedAt: new Date().toISOString(),
+      workspaceSnapshot: state.workspaceSnapshot || {},
+      students: state.students,
+      payments: state.payments,
+      posts: state.posts,
+      studySubmissions: state.submissions,
+      directoryUsers: state.directoryUsers,
+      revokedRegistry: state.revokedRegistry,
+      deviceRequests: state.deviceRequests,
+      remoteConfig: state.remoteConfig,
+      appRelease: state.appRelease
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `dh01-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast(t().backupExportedOk);
+  });
   el("ownerIssueForm")?.addEventListener("submit", async (e) => {
     e.preventDefault();
-    if (!state.profile?.isOwner) return;
+    if (!state.profile?.isOwner) {
+      showToast(t().studentWebBlockedErr);
+      return;
+    }
     const outBox = el("ownerIssuedResult");
     try {
+      const targetRole = el("ownerUserRoleSelect")?.value || "STUDENT";
+      const checkedPerms = Array.from(document.querySelectorAll("#ownerPermsCheckboxes input[type='checkbox']:checked"))
+        .filter((chk) => !chk.disabled)
+        .map((chk) => chk.value);
       const issuedId = await ownerIssuePortalAccount({
         schoolIdNo: el("ownerSchoolIdInput")?.value || "",
         fullName: el("ownerUserNameInput")?.value || "",
         email: el("ownerUserEmailInput")?.value || "",
-        role: el("ownerUserRoleSelect")?.value || "STUDENT",
+        role: targetRole,
         classOrDepartment: el("ownerUserClassInput")?.value || "",
-        password: el("ownerPasswordInput")?.value || ""
+        password: el("ownerPasswordInput")?.value || "",
+        delegatedPermissions: checkedPerms,
+        actorProfile: state.profile
       });
       if (outBox) {
         outBox.textContent = `${t().issuedOk}${issuedId}`;
         outBox.classList.remove("hidden", "error");
       }
       e.target.reset();
-    } catch (_) {
+      renderOwnerPermsCheckboxes();
+    } catch (err) {
       if (outBox) {
-        outBox.textContent = t().errGeneric;
+        outBox.textContent = err?.code === "WEB_STUDENT_CREATION_BLOCKED"
+          ? t().studentWebBlockedErr
+          : t().errGeneric;
         outBox.classList.remove("hidden");
         outBox.classList.add("error");
       }
@@ -2231,5 +3372,7 @@ function registerServiceWorker() {
 applyThemeAndScale();
 applyPreLoginLanguage();
 bindPreLoginEvents();
+bindCaptureProtectionEvents();
+applyCaptureProtection();
 showGateScreen("auth");
 registerServiceWorker();

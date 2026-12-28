@@ -868,3 +868,104 @@ test("portal_accounts: zero-trust cross-device auth sync, no listing, placeholde
   );
   await assertSucceeds(adminDb.collection("portal_accounts").doc("DH-TCH-001").delete());
 });
+
+test("Web/internet policy: DIRECTOR, TEACHER, and ADMIN are blocked from creating students or STUDENT portal accounts", async () => {
+  const ts = pastTime(5000);
+  const ownerDb = testEnv
+    .authenticatedContext(ADMIN_UID, { email: ADMIN_EMAIL, email_verified: true })
+    .firestore();
+
+  const rolesToBlock = [
+    ["dir_001", "DIRECTOR", "dir@darulhikam.org"],
+    ["tch_001", "TEACHER", "tch@darulhikam.org"],
+    ["adm_001", "ADMIN", "adm@darulhikam.org"],
+  ];
+
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    for (const [uid, role, email] of rolesToBlock) {
+      await db.collection("users").doc(uid).set({
+        userId: uid,
+        fullName: `${role} User`,
+        email,
+        role,
+        branchId: 1,
+        canViewReports: true,
+        canEditRecords: true,
+        canApproveRecords: false,
+        canDeleteRecords: false,
+        activeStatus: true,
+        ownerApproved: true,
+        createdAt: ts,
+        updatedAt: ts,
+      });
+    }
+    // Grant /admins doc to adm_001 to verify non-Owner admin still cannot create STUDENT portal accounts
+    await db.collection("admins").doc("adm_001").set({
+      uid: "adm_001",
+      email: "adm@darulhikam.org",
+      grantedBy: ADMIN_EMAIL,
+      createdAt: ts,
+      updatedAt: ts,
+    });
+  });
+
+  for (const [uid, role, email] of rolesToBlock) {
+    const roleDb = testEnv
+      .authenticatedContext(uid, { email, email_verified: true })
+      .firestore();
+
+    await assertFails(
+      roleDb.collection("users").doc(uid).collection("students").doc("DH-STU-BLOCK").set({
+        userId: uid,
+        studentCode: "DH-STU-BLOCK",
+        fullName: `Blocked By ${role}`,
+        learningLevelName: "Huruuful Hikmah",
+        branchName: "Main Campus",
+        status: "ACTIVE",
+        arrearsBalanceNgn: 0,
+        createdAt: ts,
+        updatedAt: ts,
+      })
+    );
+
+    await assertFails(
+      roleDb.collection("portal_accounts").doc(`DH-S-${role}`).set({
+        schoolIdNo: `DH-S-${role}`,
+        fullName: "Blocked Student",
+        email: "blocked@example.com",
+        role: "STUDENT",
+        branchId: 1,
+        passwordHash: "ValidSaltedPBKDF2HashValue1234567890",
+        salt: "ValidSaltValue1234",
+        boundUid: "",
+        boundDeviceId: "",
+        connectedGoogleEmail: "blocked@example.com",
+        canViewReports: false,
+        canEditRecords: false,
+        canApproveRecords: false,
+        canDeleteRecords: false,
+        activeStatus: true,
+        ownerApproved: true,
+        createdAt: ts,
+        updatedAt: ts,
+      })
+    );
+  }
+
+  // Verified single School Owner (isBootstrappedAdmin) CAN still create student records
+  await assertSucceeds(
+    ownerDb.collection("users").doc(ADMIN_UID).collection("students").doc("DH-STU-OWNER").set({
+      userId: ADMIN_UID,
+      studentCode: "DH-STU-OWNER",
+      fullName: "Owner Registered Student",
+      learningLevelName: "Huruuful Hikmah",
+      branchName: "Main Campus",
+      status: "ACTIVE",
+      arrearsBalanceNgn: 0,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+});
+

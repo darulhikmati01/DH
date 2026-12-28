@@ -10,20 +10,18 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="DH 01" />
   <link rel="manifest" href="./manifest.json" />
-  <link rel="icon" type="image/svg+xml" href="./icons/icon-192.svg" />
-  <link rel="apple-touch-icon" href="./icons/icon-192.svg" />
+  <link rel="icon" type="image/png" href="./icons/logo.png" />
+  <link rel="apple-touch-icon" href="./icons/logo.png" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
   <div class="app-shell">
-    <!-- HARD ZERO-EXPOSURE TOP BAR (Pre-login: logo + title + language switcher ONLY) -->
+    <!-- HARD ZERO-EXPOSURE TOP BAR (Pre-login: exact Darul Hikmah logo + language switcher ONLY) -->
     <header class="top-bar">
       <div class="brand-group">
-        <img class="brand-logo" src="./icons/icon-192.svg" alt="DH 01" />
-        <div class="brand-text">
-          <div class="brand-title">DH 01</div>
-          <div class="brand-sub hidden" id="brandSub"></div>
-        </div>
+        <button class="brand-logo-btn" id="headerLogoBtn" type="button" aria-label="Darul Hikmah">
+          <img class="brand-logo" src="./icons/logo.png" alt="Darul Hikmah" />
+        </button>
       </div>
       <div class="top-actions">
         <select class="lang-select" id="langSelect" aria-label="Language">
@@ -38,10 +36,10 @@
 
     <main class="content">
       <!-- 1. HARD ZERO-EXPOSURE LOGIN WALL (ONLY screen rendered before auth) -->
-      <section id="authGateScreen" class="gate-screen" aria-label="DH 01">
+      <section id="authGateScreen" class="gate-screen" aria-label="Darul Hikmah">
         <div class="card gate-form-card gate-locked-card">
           <div class="gate-lock-head">
-            <div class="gate-lock-icon" aria-hidden="true">🔒</div>
+            <img class="gate-brand-logo" src="./icons/logo.png" alt="Darul Hikmah" />
             <h1 id="gateTitle">Shiga DH 01</h1>
             <p class="muted" id="gateSubtitle">Shigar da Imel, Lambar Makaranta da Kalmar Sirri.</p>
           </div>
@@ -59,6 +57,7 @@
               <button class="pw-toggle" id="toggleLoginPwBtn" type="button" aria-label="Toggle password">👁</button>
             </div>
 
+            <div class="alert-box hidden" id="emailVerifiedOncePill" role="status"></div>
             <button class="btn btn-primary" id="loginSubmitBtn" type="submit">Shiga</button>
           </form>
 
@@ -116,6 +115,16 @@
       <h2 id="suspendedTitle"></h2>
       <p id="suspendedMessage"></p>
       <button class="btn btn-gold" id="suspendedDismissBtn" type="button"></button>
+    </div>
+  </div>
+
+  <!-- OWNER-ONLY SCREENSHOT PROTECTION: Watermark + Privacy Curtain (active ONLY for non-Owner users) -->
+  <div class="capture-watermark hidden" id="captureWatermark" aria-hidden="true"></div>
+  <div class="capture-shield hidden" id="captureShieldOverlay" role="alertdialog" aria-modal="true">
+    <div class="modal-card shield-card">
+      <h2 id="captureShieldTitle"></h2>
+      <p id="captureShieldBody"></p>
+      <button class="btn btn-primary" id="captureShieldResumeBtn" type="button"></button>
     </div>
   </div>
 

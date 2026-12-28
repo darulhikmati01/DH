@@ -1,5 +1,6 @@
 // Post-Auth Workspace DOM Builder (ZERO innerHTML — dynamically mounted ONLY after auth + device + photo pass)
-// Ensures literal zero exposure of Ajujuwa, Mushaf, Al'umma, Fees, Install Banner, APK link, or Owner Command before login.
+// Modern responsive Islamic-tech SaaS layout: persistent desktop sidebar, mobile pill nav, labeled forms,
+// animated CSS switches, clean sub-tabs for Classes, School Hub, and Owner Command.
 
 function n(tag, className, attrs = {}, text = null) {
   const node = document.createElement(tag);
@@ -27,7 +28,15 @@ function selectEl(id, className, options = []) {
   return s;
 }
 
-function sectionCard(id, className = "card") {
+function fieldGroup(labelId, control, extraClass = "") {
+  const wrap = n("div", `field-group${extraClass ? " " + extraClass : ""}`);
+  const targetId = control.id || "";
+  const lbl = n("label", "field-label", { id: labelId, ...(targetId ? { for: targetId } : {}) });
+  wrap.append(lbl, control);
+  return wrap;
+}
+
+function sectionCard(id, className = "tab-panel") {
   return n("section", className, { id });
 }
 
@@ -35,162 +44,233 @@ function divCard(id, className = "card") {
   return n("div", className, { id });
 }
 
+// Modern animated pill switch (replaces ugly default browser blue checkboxes)
 function toggleRow(spanId, inputId, checked = false) {
-  const lbl = n("label", "toggle-row");
-  lbl.append(
-    n("span", "", { id: spanId }),
-    input(inputId, "", { type: "checkbox", ...(checked ? { checked: "checked" } : {}) })
-  );
+  const lbl = n("label", "switch-row");
+  const title = n("span", "switch-title", { id: spanId });
+  const trackWrap = n("span", "switch-control");
+  const chk = input(inputId, "switch-input", {
+    type: "checkbox",
+    ...(checked ? { checked: "checked" } : {})
+  });
+  const slider = n("span", "switch-track", { "aria-hidden": "true" });
+  trackWrap.append(chk, slider);
+  lbl.append(title, trackWrap);
   return lbl;
+}
+
+function subTabBar(barId, groupAttr, tabs) {
+  const bar = n("div", "subtab-bar", { id: barId, role: "tablist" });
+  tabs.forEach(([id, key, active]) => {
+    bar.append(
+      btn(
+        id,
+        `subtab-btn${active ? " active" : ""}`,
+        "",
+        "button",
+        { role: "tab", [groupAttr]: key }
+      )
+    );
+  });
+  return bar;
+}
+
+function navItem(id, tab, iconGlyph, active) {
+  const b = n("button", `tab-btn${active ? " active" : ""}`, {
+    id,
+    type: "button",
+    role: "tab",
+    "data-tab": tab
+  });
+  b.append(
+    n("span", "nav-icon", { "aria-hidden": "true" }, iconGlyph),
+    n("span", "nav-label", { id: `${id}Lbl` })
+  );
+  return b;
 }
 
 export function buildAuthenticatedWorkspaceDom(defaultApkUrl) {
   const frag = document.createDocumentFragment();
+  const ws = n("div", "ws-layout", { id: "appWorkspace" });
 
-  // Install Banner (post-login ONLY!)
+  // ---------- DESKTOP SIDEBAR / MOBILE PILL NAV ----------
+  const sidebar = n("aside", "ws-sidebar", { id: "wsSidebar", "aria-label": "Navigation" });
+
+  const sideUser = n("div", "sidebar-user");
+  sideUser.append(
+    n("img", "avatar-img hidden", { id: "sessionAvatarImg", alt: "" }),
+    n("div", "avatar-circle", { id: "sessionAvatar" }, "DH")
+  );
+  const sideText = n("div", "session-text");
+  sideText.append(
+    n("strong", "", { id: "sessionName" }),
+    n("small", "", { id: "sessionMeta" })
+  );
+  sideUser.append(sideText);
+
+  const tabBar = n("nav", "tab-bar", { role: "tablist" });
+  [
+    ["tabHome", "home", "⌂", true],
+    ["tabCommunity", "community", "◈", false],
+    ["tabMushaf", "mushaf", "﷽", false],
+    ["tabClasses", "classes", "▤", false],
+    ["tabSchoolHub", "school", "▦", false],
+    ["tabQuiz", "quiz", "✦", false],
+    ["tabFees", "fees", "₦", false],
+    ["tabSettings", "settings", "⚙", false]
+  ].forEach(([id, tab, glyph, active]) => {
+    tabBar.append(navItem(id, tab, glyph, active));
+  });
+
+  const sideTools = n("div", "sidebar-tools");
+  sideTools.append(
+    n("span", "live-pill", { id: "liveSyncPill" }),
+    btn("openBrowserBtn", "btn btn-outline btn-sm", ""),
+    btn("openAssistantBtn", "btn btn-gold btn-sm", ""),
+    btn("workspaceFullscreenBtn", "btn btn-outline btn-sm", "⛶", "button", { "aria-label": "Fullscreen" })
+  );
+
+  sidebar.append(sideUser, tabBar, sideTools);
+
+  // ---------- MAIN WORKSPACE COLUMN ----------
+  const mainCol = n("div", "ws-main", { id: "wsMain" });
+
+  // Compact Install Banner (post-login ONLY!)
   const installBanner = n("section", "install-banner hidden", { id: "installBanner", role: "region" });
   const installCopy = n("div", "install-copy");
   installCopy.append(n("strong", "", { id: "installTitle" }), n("span", "", { id: "installDesc" }));
-  const installActions = n("div", "top-actions");
+  const installActions = n("div", "inline-actions");
   installActions.append(
     btn("installBtn", "btn btn-primary btn-sm", ""),
     n("a", "btn btn-gold btn-sm", { id: "downloadApkBtn", href: defaultApkUrl, target: "_blank", rel: "noopener" }),
     btn("dismissInstallBtn", "btn btn-outline btn-sm", "")
   );
   installBanner.append(installCopy, installActions);
-  frag.append(installBanner);
+  mainCol.append(installBanner);
 
   // Release Update Banner (post-login ONLY!)
   const releaseBanner = n("section", "update-banner hidden", { id: "releaseBanner", role: "status" });
   const releaseCopy = n("div", "install-copy");
   releaseCopy.append(n("strong", "", { id: "releaseBannerTitle" }), n("span", "", { id: "releaseBannerBody" }));
-  const releaseActions = n("div", "top-actions");
+  const releaseActions = n("div", "inline-actions");
   releaseActions.append(
     n("a", "btn btn-gold btn-sm", { id: "releaseBannerBtn", href: defaultApkUrl, target: "_blank", rel: "noopener" }),
     btn("releaseBannerDismissBtn", "btn btn-outline btn-sm", "")
   );
   releaseBanner.append(releaseCopy, releaseActions);
-  frag.append(releaseBanner);
+  mainCol.append(releaseBanner);
 
-  // Workspace Wrapper
-  const ws = n("div", "", { id: "appWorkspace" });
+  // One-Time Email Verification Notice (shown ONLY when unverified or email changed)
+  const evBanner = divCard("emailVerifyBanner", "update-banner hidden");
+  const evCopy = n("div", "install-copy");
+  evCopy.append(n("strong", "", { id: "emailVerifyBannerText" }));
+  evBanner.append(evCopy, btn("sendVerifyEmailBtn", "btn btn-gold btn-sm", ""));
+  mainCol.append(evBanner);
 
-  // Session Bar
-  const sessionBar = n("section", "session-bar");
-  const sessionIdentity = n("div", "session-identity");
-  sessionIdentity.append(
-    n("img", "avatar-img hidden", { id: "sessionAvatarImg", alt: "" }),
-    n("div", "avatar-circle", { id: "sessionAvatar" }, "DH")
-  );
-  const sessionText = n("div", "session-text");
-  sessionText.append(n("strong", "", { id: "sessionName" }), n("small", "", { id: "sessionMeta" }));
-  sessionIdentity.append(sessionText);
-  const sessionActions = n("div", "session-actions");
-  sessionActions.append(
-    n("span", "live-pill", { id: "liveSyncPill" }),
-    btn("openBrowserBtn", "btn btn-outline btn-sm", ""),
-    btn("openAssistantBtn", "btn btn-gold btn-sm", ""),
-    btn("workspaceFullscreenBtn", "btn btn-outline btn-sm", "⛶", "button", { "aria-label": "Fullscreen" })
-  );
-  sessionBar.append(sessionIdentity, sessionActions);
-  ws.append(sessionBar);
+  // ==========================================================
+  // 1. HOME PANEL
+  // ==========================================================
+  const pHome = sectionCard("panel-home");
 
-  // Tabs
-  const tabBar = n("nav", "tab-bar", { role: "tablist" });
-  [
-    ["tabHome", "home", true],
-    ["tabCommunity", "community", false],
-    ["tabMushaf", "mushaf", false],
-    ["tabClasses", "classes", false],
-    ["tabQuiz", "quiz", false],
-    ["tabFees", "fees", false],
-    ["tabSettings", "settings", false]
-  ].forEach(([id, tab, active]) => {
-    tabBar.append(btn(id, `tab-btn${active ? " active" : ""}`, "", "button", { role: "tab", "data-tab": tab }));
-  });
-  ws.append(tabBar);
+  const pinnedCard = divCard("remotePinnedCard", "card hero-reminder hidden");
+  pinnedCard.append(n("h2", "", { id: "remotePinnedTitle" }), n("p", "", { id: "remotePinnedBody" }));
 
-  // HOME PANEL
-  const pHome = sectionCard("panel-home", "tab-panel");
-  const remCard = divCard("", "card reminder-card");
+  const remCard = divCard("", "card hero-reminder");
   const remHead = n("div", "section-head");
   remHead.append(n("h2", "", { id: "dailyReminderTitle" }), btn("speakReminderBtn", "action-chip", ""));
-  remCard.append(remHead, n("p", "", { id: "dailyReminderBody" }));
+  remCard.append(remHead, n("p", "reminder-copy", { id: "dailyReminderBody" }));
+
   const kpiGrid = n("div", "kpi-grid");
   [
-    ["kpiPostsLabel", "kpiPostsCount"],
-    ["kpiSubsLabel", "kpiSubsCount"],
-    ["kpiFeesLabel", "kpiFeesTotal"],
-    ["kpiSavedLabel", "kpiSavedCount"]
-  ].forEach(([lblId, valId]) => {
+    ["kpiPostsLabel", "kpiPostsCount", "◈"],
+    ["kpiSubsLabel", "kpiSubsCount", "▤"],
+    ["kpiFeesLabel", "kpiFeesTotal", "₦"],
+    ["kpiSavedLabel", "kpiSavedCount", "★"],
+    ["kpiStudentsLabel", "kpiStudentsCount", "◉"],
+    ["kpiTeachersLabel", "kpiTeachersCount", "✦"]
+  ].forEach(([lblId, valId, glyph]) => {
     const k = n("div", "kpi-card");
-    k.append(n("small", "", { id: lblId }), n("strong", "", { id: valId }, "0"));
+    const top = n("div", "kpi-top");
+    top.append(n("small", "", { id: lblId }), n("span", "kpi-icon", { "aria-hidden": "true" }, glyph));
+    k.append(top, n("strong", "", { id: valId }, "0"));
     kpiGrid.append(k);
   });
+
   const quickCard = n("div", "card");
   quickCard.append(n("h2", "", { id: "homeQuickHeading" }));
   const quickGrid = n("div", "quick-grid");
   [
-    ["mushaf", "hqMushaf", "hqMushafSub"],
-    ["classes", "hqClasses", "hqClassesSub"],
-    ["quiz", "hqQuiz", "hqQuizSub"],
-    ["fees", "hqFees", "hqFeesSub"]
-  ].forEach(([tab, tId, sId]) => {
+    ["mushaf", "hqMushaf", "hqMushafSub", "﷽"],
+    ["classes", "hqClasses", "hqClassesSub", "▤"],
+    ["school", "hqSchool", "hqSchoolSub", "▦"],
+    ["quiz", "hqQuiz", "hqQuizSub", "✦"],
+    ["fees", "hqFees", "hqFeesSub", "₦"]
+  ].forEach(([tab, tId, sId, glyph]) => {
     const tile = n("button", "quick-tile", { type: "button", "data-open-tab": tab });
-    tile.append(n("strong", "", { id: tId }), n("small", "", { id: sId }));
+    tile.append(
+      n("span", "tile-glyph", { "aria-hidden": "true" }, glyph),
+      n("strong", "", { id: tId }),
+      n("small", "", { id: sId })
+    );
     quickGrid.append(tile);
   });
   quickCard.append(quickGrid);
-  const homeFeedCard = n("div", "card");
-  homeFeedCard.append(n("h2", "", { id: "homeUpdatesTitle" }), n("div", "", { id: "homeFeedList" }));
-  const pinnedCard = divCard("remotePinnedCard", "card reminder-card hidden");
-  pinnedCard.append(n("h2", "", { id: "remotePinnedTitle" }), n("p", "", { id: "remotePinnedBody" }));
-  pHome.append(pinnedCard, remCard, kpiGrid, quickCard, homeFeedCard);
-  ws.append(pHome);
 
-  // COMMUNITY PANEL
+  const homeFeedCard = n("div", "card");
+  homeFeedCard.append(n("h2", "", { id: "homeUpdatesTitle" }), n("div", "feed-stack", { id: "homeFeedList" }));
+
+  pHome.append(pinnedCard, remCard, kpiGrid, quickCard, homeFeedCard);
+  mainCol.append(pHome);
+
+  // ==========================================================
+  // 2. COMMUNITY PANEL
+  // ==========================================================
   const pCom = sectionCard("panel-community", "tab-panel hidden");
   const compCard = n("div", "card");
   compCard.append(n("h2", "", { id: "composerTitle" }));
   const compForm = n("form", "stack-form", { id: "postComposerForm" });
-  const compRow = n("div", "form-row");
+  const compRow = n("div", "form-grid-2");
   compRow.append(
-    selectEl("postTypeSelect", "field", [
+    fieldGroup("lblPostType", selectEl("postTypeSelect", "field", [
       ["POST", "POST"],
       ["EVENT_HIGHLIGHT", "EVENT_HIGHLIGHT"],
       ["REEL", "REEL"],
       ["LIVE_CLASS", "LIVE_CLASS"]
-    ]),
-    input("postClassTag", "field", { type: "text", maxlength: "80" })
+    ])),
+    fieldGroup("lblPostClass", input("postClassTag", "field", { type: "text", maxlength: "80" }))
   );
   compForm.append(
     compRow,
-    input("postTitleInput", "field", { type: "text", maxlength: "160", required: "required" }),
-    n("textarea", "field textarea", { id: "postCaptionInput", maxlength: "1500", required: "required" }),
+    fieldGroup("lblPostTitle", input("postTitleInput", "field", { type: "text", maxlength: "160", required: "required" })),
+    fieldGroup("lblPostCaption", n("textarea", "field textarea", { id: "postCaptionInput", maxlength: "1500", required: "required" })),
     btn("publishPostBtn", "btn btn-primary", "", "submit")
   );
   compCard.append(compForm);
+
   const feedCard = n("div", "card");
   const feedHead = n("div", "section-head");
   feedHead.append(n("h2", "", { id: "communityFeedHeading" }), btn("undoHideBtn", "btn btn-outline btn-sm hidden", ""));
-  feedCard.append(feedHead, n("div", "", { id: "communityFeedList" }));
+  feedCard.append(feedHead, n("div", "feed-stack", { id: "communityFeedList" }));
   pCom.append(compCard, feedCard);
-  ws.append(pCom);
+  mainCol.append(pCom);
 
-  // MUSHAF PANEL
+  // ==========================================================
+  // 3. MUSHAF PANEL
+  // ==========================================================
   const pMushaf = sectionCard("panel-mushaf", "tab-panel hidden");
   const mCard = n("div", "card");
   const mHead = n("div", "section-head");
   const mTitleBox = n("div");
   mTitleBox.append(n("h2", "", { id: "mushafHeading" }), n("small", "muted", { id: "mushafMetaLine" }));
-  const mHeadActs = n("div", "session-actions");
+  const mHeadActs = n("div", "inline-actions");
   mHeadActs.append(
     btn("mushafListenBtn", "action-chip", ""),
     btn("mushafStopBtn", "action-chip", "■"),
     btn("mushafFullscreenBtn", "btn btn-outline btn-sm", "⛶")
   );
   mHead.append(mTitleBox, mHeadActs);
-  const mControls = n("div", "mushaf-controls");
+
+  const mControls = n("div", "chip-bar");
   mControls.append(
     btn("riwayahHafsBtn", "action-chip active", ""),
     btn("riwayahWarshBtn", "action-chip", ""),
@@ -199,88 +279,337 @@ export function buildAuthenticatedWorkspaceDom(defaultApkUrl) {
     btn("mushafFontDown", "action-chip", "A-"),
     btn("mushafFontUp", "action-chip", "A+")
   );
-  const mSearchRow = n("div", "form-row");
+  const mSearchRow = n("div", "form-grid-2");
   mSearchRow.append(
     input("surahSearchInput", "field", { type: "search" }),
     selectEl("surahSelect", "field", [])
   );
-  mCard.append(mHead, mControls, n("div", "tajweed-legend hidden", { id: "tajweedLegendBox" }), mSearchRow, n("div", "mushaf-viewer", { id: "mushafViewer" }));
+  mCard.append(
+    mHead,
+    mControls,
+    n("div", "tajweed-legend hidden", { id: "tajweedLegendBox" }),
+    mSearchRow,
+    n("div", "mushaf-viewer", { id: "mushafViewer" })
+  );
   pMushaf.append(mCard);
-  ws.append(pMushaf);
+  mainCol.append(pMushaf);
 
-  // CLASSES PANEL
+  // ==========================================================
+  // 4. CLASSES PANEL (Sub-tabs: Submissions | Teachers | Timetable | Hifz Logs | Attendance & Exams)
+  // ==========================================================
   const pCls = sectionCard("panel-classes", "tab-panel hidden");
+  const spNotice = divCard("studentPolicyNotice", "alert-box hidden");
+  spNotice.setAttribute("role", "note");
+
+  const clsSubBar = subTabBar("clsSubTabBar", "data-cls-tab", [
+    ["clsTabSubs", "subs", true],
+    ["clsTabTeachers", "teachers", false],
+    ["clsTabSchedule", "schedule", false],
+    ["clsTabLogs", "logs", false],
+    ["clsTabExams", "exams", false]
+  ]);
+
+  // 4a. Submissions
+  const clsPaneSubs = n("div", "subtab-pane", { id: "cls-pane-subs" });
   const sSubCard = n("div", "card");
   sSubCard.append(n("h2", "", { id: "studySubmitHeading" }));
   const sForm = n("form", "stack-form", { id: "studySubmitForm" });
-  const sRow = n("div", "form-row");
+  const sRow = n("div", "form-grid-2");
   sRow.append(
-    selectEl("studyCategorySelect", "field", [
+    fieldGroup("lblStudyCat", selectEl("studyCategorySelect", "field", [
       ["HIFZ", "HIFZ"],
       ["QURAN_READING", "QURAN_READING"],
       ["MURAJAAH", "MURAJAAH"],
       ["ASSIGNMENT", "ASSIGNMENT"]
-    ]),
-    input("studyClassInput", "field", { type: "text", maxlength: "80", required: "required" })
+    ])),
+    fieldGroup("lblStudyClass", input("studyClassInput", "field", { type: "text", maxlength: "80", required: "required" }))
   );
   sForm.append(
     sRow,
-    input("studyTopicInput", "field", { type: "text", maxlength: "160", required: "required" }),
-    n("textarea", "field textarea", { id: "studyNotesInput", maxlength: "1500" }),
+    fieldGroup("lblStudyTopic", input("studyTopicInput", "field", { type: "text", maxlength: "160", required: "required" })),
+    fieldGroup("lblStudyNotes", n("textarea", "field textarea", { id: "studyNotesInput", maxlength: "1500" })),
     btn("submitStudyBtn", "btn btn-primary", "", "submit")
   );
   sSubCard.append(sForm);
   const sListCard = n("div", "card");
-  sListCard.append(n("h2", "", { id: "studyListHeading" }), n("div", "", { id: "studySubmissionsList" }));
-  const lCard = n("div", "card");
-  lCard.append(n("h2", "", { id: "syncedLessonsHeading" }), n("div", "", { id: "syncedLessonsList" }));
-  pCls.append(sSubCard, sListCard, lCard);
-  ws.append(pCls);
+  sListCard.append(n("h2", "", { id: "studyListHeading" }), n("div", "feed-stack", { id: "studySubmissionsList" }));
+  clsPaneSubs.append(sSubCard, sListCard);
 
-  // QUIZ PANEL
+  // 4b. Teachers (Asatidhah)
+  const clsPaneTeachers = n("div", "subtab-pane hidden", { id: "cls-pane-teachers" });
+  const tCard = divCard("teacherManageCard", "card");
+  tCard.append(n("h2", "", { id: "teacherManageHeading" }));
+  const tForm = n("form", "stack-form", { id: "teacherAddForm" });
+  const tR1 = n("div", "form-grid-2");
+  tR1.append(
+    fieldGroup("lblTeacherName", input("teacherNameInput", "field", { type: "text", maxlength: "120", required: "required" })),
+    fieldGroup("lblTeacherPhone", input("teacherPhoneInput", "field", { type: "tel", maxlength: "30" }))
+  );
+  const tR2 = n("div", "form-grid-2");
+  tR2.append(
+    fieldGroup("lblTeacherEmail", input("teacherEmailInput", "field", { type: "email", maxlength: "150" })),
+    fieldGroup("lblTeacherQual", input("teacherQualInput", "field", { type: "text", maxlength: "160" }))
+  );
+  tForm.append(
+    tR1,
+    tR2,
+    fieldGroup("lblTeacherClasses", input("teacherClassesInput", "field", { type: "text", maxlength: "160" })),
+    btn("teacherAddBtn", "btn btn-primary", "", "submit")
+  );
+  tCard.append(tForm);
+  const tListCard = n("div", "card");
+  tListCard.append(n("h2", "", { id: "teacherDirectoryHeading" }), n("div", "feed-stack", { id: "teacherDirectoryList" }));
+  clsPaneTeachers.append(tCard, tListCard);
+
+  // 4c. Classes & Timetable
+  const clsPaneSched = n("div", "subtab-pane hidden", { id: "cls-pane-schedule" });
+  const classAddCard = divCard("classAddCard", "card hidden");
+  classAddCard.append(n("h2", "", { id: "classAddHeading" }));
+  const classForm = n("form", "stack-form", { id: "classAddForm" });
+  const cRow = n("div", "form-grid-2");
+  cRow.append(
+    fieldGroup("lblNewClassName", input("newClassNameInput", "field", { type: "text", maxlength: "100", required: "required" })),
+    fieldGroup("lblNewClassLevel", input("newClassLevelInput", "field", { type: "text", maxlength: "80" }))
+  );
+  const cRow2 = n("div", "form-grid-2");
+  cRow2.append(
+    fieldGroup("lblNewClassTeacher", input("newClassTeacherInput", "field", { type: "text", maxlength: "120" })),
+    fieldGroup("lblNewClassCap", input("newClassCapInput", "field", { type: "number", min: "1", value: "30" }))
+  );
+  classForm.append(cRow, cRow2, btn("classAddBtn", "btn btn-primary", "", "submit"));
+  classAddCard.append(classForm);
+
+  const lCard = n("div", "card");
+  lCard.append(n("h2", "", { id: "syncedLessonsHeading" }), n("div", "feed-stack", { id: "syncedLessonsList" }));
+  const ttCard = n("div", "card");
+  ttCard.append(n("h2", "", { id: "timetableHeading" }), n("div", "feed-stack", { id: "timetableList" }));
+  clsPaneSched.append(classAddCard, lCard, ttCard);
+
+  // 4d. Hifz, Reading & Muraja'ah Logs
+  const clsPaneLogs = n("div", "subtab-pane hidden", { id: "cls-pane-logs" });
+  const logAddCard = divCard("hifzAddCard", "card hidden");
+  logAddCard.append(n("h2", "", { id: "hifzAddHeading" }));
+  const logForm = n("form", "stack-form", { id: "hifzAddForm" });
+  const lR1 = n("div", "form-grid-2");
+  lR1.append(
+    fieldGroup("lblLogStudentCode", input("logStudentCodeInput", "field uppercase", { type: "text", maxlength: "32", required: "required" })),
+    fieldGroup("lblLogStudentName", input("logStudentNameInput", "field", { type: "text", maxlength: "120", required: "required" }))
+  );
+  const lR2 = n("div", "form-grid-3");
+  lR2.append(
+    fieldGroup("lblLogSurah", input("logSurahInput", "field", { type: "text", maxlength: "100", required: "required" })),
+    fieldGroup("lblLogAyahs", input("logAyahsInput", "field", { type: "text", maxlength: "60" })),
+    fieldGroup("lblLogQuality", input("logQualityInput", "field", { type: "text", maxlength: "60" }))
+  );
+  logForm.append(lR1, lR2, btn("hifzAddBtn", "btn btn-primary", "", "submit"));
+  logAddCard.append(logForm);
+
+  const logsListCard = n("div", "card");
+  logsListCard.append(n("h2", "", { id: "quranLogsHeading" }), n("div", "feed-stack", { id: "quranLogsList" }));
+  clsPaneLogs.append(logAddCard, logsListCard);
+
+  // 4e. Attendance & Exams
+  const clsPaneExams = n("div", "subtab-pane hidden", { id: "cls-pane-exams" });
+  const examAddCard = divCard("examAddCard", "card hidden");
+  examAddCard.append(n("h2", "", { id: "examAddHeading" }));
+  const examForm = n("form", "stack-form", { id: "examAddForm" });
+  const eR1 = n("div", "form-grid-2");
+  eR1.append(
+    fieldGroup("lblExamTitle", input("examTitleInput", "field", { type: "text", maxlength: "120", required: "required" })),
+    fieldGroup("lblExamClass", input("examClassInput", "field", { type: "text", maxlength: "80" }))
+  );
+  const eR2 = n("div", "form-grid-2");
+  eR2.append(
+    fieldGroup("lblExamDate", input("examDateInput", "field", { type: "date" })),
+    fieldGroup("lblExamMax", input("examMaxInput", "field", { type: "number", min: "1", value: "100" }))
+  );
+  examForm.append(eR1, eR2, btn("examAddBtn", "btn btn-primary", "", "submit"));
+  examAddCard.append(examForm);
+
+  const attCard = n("div", "card");
+  attCard.append(n("h2", "", { id: "attendanceHeading" }), n("div", "feed-stack", { id: "attendanceList" }));
+  const exCard = n("div", "card");
+  exCard.append(n("h2", "", { id: "examsHeading" }), n("div", "feed-stack", { id: "examsList" }));
+  clsPaneExams.append(examAddCard, attCard, exCard);
+
+  pCls.append(spNotice, clsSubBar, clsPaneSubs, clsPaneTeachers, clsPaneSched, clsPaneLogs, clsPaneExams);
+  mainCol.append(pCls);
+
+  // ==========================================================
+  // 5. SCHOOL HUB PANEL (Full APK-Parity Modules!)
+  // ==========================================================
+  const pSchool = sectionCard("panel-school", "tab-panel hidden");
+  const shSubBar = subTabBar("shSubTabBar", "data-sh-tab", [
+    ["shTabStudents", "students", true],
+    ["shTabNotices", "notices", false],
+    ["shTabDocs", "docs", false],
+    ["shTabInbox", "inbox", false],
+    ["shTabConfig", "config", false]
+  ]);
+
+  // 5a. Students Directory (Owner ONLY may create over web; DIRECTOR/TEACHER/ADMIN strictly blocked)
+  const shPaneStudents = n("div", "subtab-pane", { id: "sh-pane-students" });
+  const shStudentPolicy = divCard("shStudentPolicyNotice", "alert-box hidden");
+  const stAddCard = divCard("studentAddCard", "card hidden");
+  stAddCard.append(n("h2", "", { id: "studentAddHeading" }));
+  const stForm = n("form", "stack-form", { id: "studentAddForm" });
+  const stR1 = n("div", "form-grid-3");
+  stR1.append(
+    fieldGroup("lblStCode", input("stCodeInput", "field uppercase", { type: "text", maxlength: "32", required: "required" })),
+    fieldGroup("lblStName", input("stNameInput", "field", { type: "text", maxlength: "120", required: "required" })),
+    fieldGroup("lblStGender", selectEl("stGenderSelect", "field", [["Male", "Male"], ["Female", "Female"]]))
+  );
+  const stR2 = n("div", "form-grid-3");
+  stR2.append(
+    fieldGroup("lblStLevel", input("stLevelInput", "field", { type: "text", maxlength: "80", required: "required" })),
+    fieldGroup("lblStClass", input("stClassInput", "field", { type: "text", maxlength: "80" })),
+    fieldGroup("lblStBranch", input("stBranchInput", "field", { type: "text", maxlength: "120", value: "Main Branch" }))
+  );
+  const stR3 = n("div", "form-grid-3");
+  stR3.append(
+    fieldGroup("lblStParent", input("stParentInput", "field", { type: "text", maxlength: "120" })),
+    fieldGroup("lblStPhone", input("stPhoneInput", "field", { type: "tel", maxlength: "30" })),
+    fieldGroup("lblStArrears", input("stArrearsInput", "field", { type: "number", min: "0", value: "0" }))
+  );
+  stForm.append(stR1, stR2, stR3, btn("studentAddBtn", "btn btn-gold", "", "submit"));
+  stAddCard.append(stForm);
+
+  const stListCard = n("div", "card");
+  const stHead = n("div", "section-head");
+  stHead.append(n("h2", "", { id: "studentsDirHeading" }), n("span", "gold-pill", { id: "studentsCountPill" }, "0"));
+  stListCard.append(stHead, input("studentSearchInput", "field", { type: "search" }), n("div", "feed-stack", { id: "studentsDirList" }));
+  shPaneStudents.append(shStudentPolicy, stAddCard, stListCard);
+
+  // 5b. Announcements & Calendar Events
+  const shPaneNotices = n("div", "subtab-pane hidden", { id: "sh-pane-notices" });
+  const annAddCard = divCard("annAddCard", "card hidden");
+  annAddCard.append(n("h2", "", { id: "annAddHeading" }));
+  const annForm = n("form", "stack-form", { id: "annAddForm" });
+  const aR1 = n("div", "form-grid-2");
+  aR1.append(
+    fieldGroup("lblAnnTitle", input("annTitleInput", "field", { type: "text", maxlength: "160", required: "required" })),
+    fieldGroup("lblAnnCat", input("annCatInput", "field", { type: "text", maxlength: "60" }))
+  );
+  annForm.append(aR1, fieldGroup("lblAnnBody", n("textarea", "field textarea", { id: "annBodyInput", maxlength: "1500", required: "required" })), btn("annAddBtn", "btn btn-primary", "", "submit"));
+  annAddCard.append(annForm);
+  const annListCard = n("div", "card");
+  annListCard.append(n("h2", "", { id: "announcementsHeading" }), n("div", "feed-stack", { id: "announcementsList" }));
+  const evListCard = n("div", "card");
+  evListCard.append(n("h2", "", { id: "calendarEventsHeading" }), n("div", "feed-stack", { id: "calendarEventsList" }));
+  shPaneNotices.append(annAddCard, annListCard, evListCard);
+
+  // 5c. School Library Documents
+  const shPaneDocs = n("div", "subtab-pane hidden", { id: "sh-pane-docs" });
+  const docAddCard = divCard("docAddCard", "card hidden");
+  docAddCard.append(n("h2", "", { id: "docAddHeading" }));
+  const docForm = n("form", "stack-form", { id: "docAddForm" });
+  const dR1 = n("div", "form-grid-2");
+  dR1.append(
+    fieldGroup("lblDocTitle", input("docTitleInput", "field", { type: "text", maxlength: "160", required: "required" })),
+    fieldGroup("lblDocCat", input("docCatInput", "field", { type: "text", maxlength: "80" }))
+  );
+  docForm.append(dR1, fieldGroup("lblDocBody", n("textarea", "field textarea", { id: "docBodyInput", maxlength: "3000", required: "required" })), btn("docAddBtn", "btn btn-primary", "", "submit"));
+  docAddCard.append(docForm);
+  const docListCard = n("div", "card");
+  docListCard.append(n("h2", "", { id: "libraryDocsHeading" }), n("div", "feed-stack", { id: "libraryDocsList" }));
+  shPaneDocs.append(docAddCard, docListCard);
+
+  // 5d. Inbox / Forwarded Messages
+  const shPaneInbox = n("div", "subtab-pane hidden", { id: "sh-pane-inbox" });
+  const inboxCard = n("div", "card");
+  inboxCard.append(n("h2", "", { id: "inboxHeading" }), n("div", "feed-stack", { id: "inboxMessagesList" }));
+  shPaneInbox.append(inboxCard);
+
+  // 5e. School Profile, Branches & Config
+  const shPaneConfig = n("div", "subtab-pane hidden", { id: "sh-pane-config" });
+  const cfgCard = divCard("schoolConfigCard", "card");
+  cfgCard.append(n("h2", "", { id: "schoolConfigHeading" }));
+  const cfgView = n("div", "profile-grid", { id: "schoolConfigSummary" });
+  const cfgForm = n("form", "stack-form hidden", { id: "schoolConfigForm" });
+  const cfgR1 = n("div", "form-grid-2");
+  cfgR1.append(
+    fieldGroup("lblCfgName", input("cfgNameInput", "field", { type: "text", maxlength: "160" })),
+    fieldGroup("lblCfgMotto", input("cfgMottoInput", "field", { type: "text", maxlength: "200" }))
+  );
+  const cfgR2 = n("div", "form-grid-2");
+  cfgR2.append(
+    fieldGroup("lblCfgPhone", input("cfgPhoneInput", "field", { type: "tel", maxlength: "40" })),
+    fieldGroup("lblCfgYear", input("cfgYearInput", "field", { type: "text", maxlength: "40" }))
+  );
+  const cfgR3 = n("div", "form-grid-2");
+  cfgR3.append(
+    fieldGroup("lblCfgBank", input("cfgBankInput", "field", { type: "text", maxlength: "100" })),
+    fieldGroup("lblCfgAcct", input("cfgAcctInput", "field", { type: "text", maxlength: "40" }))
+  );
+  cfgForm.append(
+    cfgR1,
+    cfgR2,
+    fieldGroup("lblCfgAddress", input("cfgAddressInput", "field", { type: "text", maxlength: "240" })),
+    cfgR3,
+    btn("saveSchoolCfgBtn", "btn btn-gold", "", "submit")
+  );
+  cfgCard.append(cfgView, cfgForm);
+
+  const brCard = n("div", "card");
+  brCard.append(n("h2", "", { id: "branchesHeading" }), n("div", "feed-stack", { id: "branchesList" }));
+  shPaneConfig.append(cfgCard, brCard);
+
+  pSchool.append(shSubBar, shPaneStudents, shPaneNotices, shPaneDocs, shPaneInbox, shPaneConfig);
+  mainCol.append(pSchool);
+
+  // ==========================================================
+  // 6. QUIZ PANEL
+  // ==========================================================
   const pQuiz = sectionCard("panel-quiz", "tab-panel hidden");
-  const qCard = n("div", "card");
+  const qCard = n("div", "card quiz-card");
   const qHead = n("div", "section-head");
   qHead.append(n("h2", "", { id: "quizHeading" }), n("span", "gold-pill", { id: "quizBestPill" }));
   qCard.append(qHead, n("div", "stack-form", { id: "quizArea" }));
   pQuiz.append(qCard);
-  ws.append(pQuiz);
+  mainCol.append(pQuiz);
 
-  // FEES PANEL
+  // ==========================================================
+  // 7. FEES PANEL
+  // ==========================================================
   const pFees = sectionCard("panel-fees", "tab-panel hidden");
   const fAddCard = divCard("feeAddCard", "card hidden");
   fAddCard.append(n("h2", "", { id: "feeAddHeading" }));
   const fForm = n("form", "stack-form", { id: "feeAddForm" });
-  const fRow1 = n("div", "form-row");
+  const fRow1 = n("div", "form-grid-2");
   fRow1.append(
-    input("feeStudentCode", "field uppercase", { type: "text", required: "required" }),
-    input("feeStudentName", "field", { type: "text", required: "required" })
+    fieldGroup("lblFeeStCode", input("feeStudentCode", "field uppercase", { type: "text", required: "required" })),
+    fieldGroup("lblFeeStName", input("feeStudentName", "field", { type: "text", required: "required" }))
   );
-  const fRow2 = n("div", "form-row");
+  const fRow2 = n("div", "form-grid-3");
   fRow2.append(
-    selectEl("feeTypeSelect", "field", [
+    fieldGroup("lblFeeType", selectEl("feeTypeSelect", "field", [
       ["MONTHLY", "MONTHLY"],
       ["ADMISSION", "ADMISSION"],
       ["WALIMA_SAUKA", "WALIMA_SAUKA"],
       ["ANNUAL", "ANNUAL"],
       ["KHATMUL", "KHATMUL"],
       ["ARREARS", "ARREARS"]
-    ]),
-    input("feeAmountInput", "field", { type: "number", min: "0", required: "required" })
+    ])),
+    fieldGroup("lblFeeAmt", input("feeAmountInput", "field", { type: "number", min: "0", required: "required" })),
+    fieldGroup("lblFeePeriod", input("feePeriodInput", "field", { type: "text", required: "required" }))
   );
-  fForm.append(fRow1, fRow2, input("feePeriodInput", "field", { type: "text", required: "required" }), btn("feeAddBtn", "btn btn-primary", "", "submit"));
+  fForm.append(fRow1, fRow2, btn("feeAddBtn", "btn btn-primary", "", "submit"));
   fAddCard.append(fForm);
+
   const fListCard = n("div", "card");
   const fHead = n("div", "section-head");
   fHead.append(n("h2", "", { id: "feesHeading" }), n("strong", "gold-pill", { id: "feesTotalPill" }, "₦0"));
-  fListCard.append(fHead, n("div", "", { id: "feesList" }));
+  fListCard.append(fHead, input("feeSearchInput", "field", { type: "search" }), n("div", "feed-stack", { id: "feesList" }));
   pFees.append(fAddCard, fListCard);
-  ws.append(pFees);
+  mainCol.append(pFees);
 
-  // SETTINGS & OWNER COMMAND PANEL
+  // ==========================================================
+  // 8. SETTINGS & ORGANIZED OWNER COMMAND CENTER
+  // ==========================================================
   const pSet = sectionCard("panel-settings", "tab-panel hidden");
+
   const profCard = n("div", "card");
-  const profActs = n("div", "hero-actions");
+  const profActs = n("div", "inline-actions");
   profActs.append(
     btn("changePhotoBtn", "btn btn-outline", ""),
     btn("settingsFullscreenBtn", "btn btn-primary", ""),
@@ -290,8 +619,11 @@ export function buildAuthenticatedWorkspaceDom(defaultApkUrl) {
 
   const togCard = n("div", "card");
   const togList = n("div", "toggle-list");
-  const fontRow = n("label", "toggle-row");
-  fontRow.append(n("span", "", { id: "fontScaleLabel" }), input("fontScaleSlider", "", { type: "range", min: "0.85", max: "1.25", step: "0.05", value: "1" }));
+  const fontRow = n("label", "switch-row");
+  fontRow.append(
+    n("span", "switch-title", { id: "fontScaleLabel" }),
+    input("fontScaleSlider", "range-slider", { type: "range", min: "0.85", max: "1.25", step: "0.05", value: "1" })
+  );
   togList.append(
     toggleRow("modernUiLabel", "toggleModernUi", true),
     toggleRow("masterToggleLabel", "toggleMaster", true),
@@ -304,18 +636,53 @@ export function buildAuthenticatedWorkspaceDom(defaultApkUrl) {
   togCard.append(n("h2", "", { id: "settingsTogglesHeading" }), togList, btn("testTtsBtn", "btn btn-outline btn-sm", ""));
 
   const savedCard = n("div", "card");
-  savedCard.append(n("h2", "", { id: "savedItemsHeading" }), n("div", "", { id: "savedItemsList" }));
+  savedCard.append(n("h2", "", { id: "savedItemsHeading" }), n("div", "feed-stack", { id: "savedItemsList" }));
 
-  // Owner Command (@Darul Hikam 01 ONLY)
+  // Owner Command (@Darul Hikam 01 ONLY — Clean Segmented Sub-Tabs!)
   const ownerCard = divCard("ownerCommandCard", "card owner-card hidden");
   const oHead = n("div", "section-head");
   oHead.append(n("h2", "", { id: "ownerHeading" }), n("span", "gold-pill", { id: "ownerRoleBadge" }));
+
+  const owSubBar = subTabBar("ownerSubTabBar", "data-ow-tab", [
+    ["owTabOverview", "overview", true],
+    ["owTabUsers", "users", false],
+    ["owTabRevoked", "revoked", false],
+    ["owTabDevices", "devices", false],
+    ["owTabConfig", "config", false],
+    ["owTabReleases", "releases", false]
+  ]);
+
+  // 8a. Owner Overview
+  const owOverview = n("div", "subtab-pane", { id: "ow-pane-overview" });
+  const owStats = n("div", "kpi-grid");
+  [
+    ["owKpiUsersLbl", "owKpiUsersVal"],
+    ["owKpiRevokedLbl", "owKpiRevokedVal"],
+    ["owKpiDevLbl", "owKpiDevVal"],
+    ["owKpiStudentsLbl", "owKpiStudentsVal"]
+  ].forEach(([lId, vId]) => {
+    const k = n("div", "kpi-card");
+    k.append(n("small", "", { id: lId }), n("strong", "", { id: vId }, "0"));
+    owStats.append(k);
+  });
+  const owQuickActs = n("div", "inline-actions");
+  owQuickActs.append(
+    btn("restoreDirectorBtn", "btn btn-gold", ""),
+    btn("exportBackupBtn", "btn btn-outline", "")
+  );
+  owOverview.append(n("p", "muted", { id: "ownerWarning" }), owStats, owQuickActs);
+
+  // 8b. Owner Users & Account Issuance
+  const owUsers = n("div", "subtab-pane hidden", { id: "ow-pane-users" });
+  const oIssueBox = n("div", "sub-card");
+  oIssueBox.append(n("h3", "", { id: "ownerIssueHeading" }), n("p", "muted", { id: "ownerPermsNote" }));
   const oIssueForm = n("form", "stack-form", { id: "ownerIssueForm" });
-  const oR1 = n("div", "form-row");
+  const oR1 = n("div", "form-grid-2");
   oR1.append(
-    input("ownerUserNameInput", "field", { type: "text", required: "required" }),
-    selectEl("ownerUserRoleSelect", "field", [
+    fieldGroup("lblOwName", input("ownerUserNameInput", "field", { type: "text", required: "required" })),
+    fieldGroup("lblOwRole", selectEl("ownerUserRoleSelect", "field", [
       ["DIRECTOR", "DIRECTOR"],
+      ["MANAGER", "MANAGER"],
       ["ADMIN", "ADMIN"],
       ["ACADEMIC_MANAGER", "ACADEMIC_MANAGER"],
       ["ACCOUNTANT", "ACCOUNTANT"],
@@ -324,48 +691,97 @@ export function buildAuthenticatedWorkspaceDom(defaultApkUrl) {
       ["PARENT", "PARENT"],
       ["GUARDIAN", "GUARDIAN"],
       ["STUDENT", "STUDENT"]
-    ])
+    ]))
   );
-  const oR2 = n("div", "form-row");
-  oR2.append(input("ownerUserEmailInput", "field", { type: "email", required: "required" }), input("ownerUserClassInput", "field", { type: "text" }));
-  const oR3 = n("div", "form-row");
-  oR3.append(input("ownerSchoolIdInput", "field uppercase", { type: "text", required: "required" }), btn("genSchoolIdBtn", "btn btn-outline btn-sm", ""));
-  const oR4 = n("div", "form-row");
-  oR4.append(input("ownerPasswordInput", "field", { type: "text", required: "required", minlength: "6" }), btn("genPasswordBtn", "btn btn-outline btn-sm", ""));
-  oIssueForm.append(oR1, oR2, oR3, oR4, btn("ownerIssueSubmitBtn", "btn btn-gold", "", "submit"));
-
-  const oRelRow = n("div", "form-row");
-  oRelRow.append(
-    input("releaseSchoolIdInput", "field uppercase", { type: "text" }),
-    input("releaseOldEmailInput", "field", { type: "email" }),
-    btn("ownerReleaseIdBtn", "btn btn-outline btn-sm", "")
+  const oR2 = n("div", "form-grid-2");
+  oR2.append(
+    fieldGroup("lblOwEmail", input("ownerUserEmailInput", "field", { type: "email", required: "required" })),
+    fieldGroup("lblOwClass", input("ownerUserClassInput", "field", { type: "text" }))
   );
+  const oR3 = n("div", "input-with-btn");
+  oR3.append(
+    fieldGroup("lblOwId", input("ownerSchoolIdInput", "field uppercase", { type: "text", required: "required" })),
+    btn("genSchoolIdBtn", "btn btn-outline btn-sm", "")
+  );
+  const oR4 = n("div", "input-with-btn");
+  oR4.append(
+    fieldGroup("lblOwPw", input("ownerPasswordInput", "field", { type: "text", required: "required", minlength: "6" })),
+    btn("genPasswordBtn", "btn btn-outline btn-sm", "")
+  );
+  const oPermsWrap = n("div", "perms-section");
+  oPermsWrap.append(
+    n("small", "field-label", { id: "ownerPermsCheckHeading" }),
+    n("div", "perms-grid", { id: "ownerPermsCheckboxes" })
+  );
+  oIssueForm.append(
+    oR1, oR2, oR3, oR4, oPermsWrap,
+    btn("ownerIssueSubmitBtn", "btn btn-gold", "", "submit")
+  );
+  oIssueBox.append(oIssueForm, n("div", "alert-box hidden", { id: "ownerIssuedResult" }));
 
+  const oRelBox = n("div", "sub-card");
+  oRelBox.append(n("h3", "", { id: "ownerReleaseHeading" }));
+  const oRelGrid = n("div", "form-grid-2");
+  oRelGrid.append(
+    fieldGroup("lblRelId", input("releaseSchoolIdInput", "field uppercase", { type: "text" })),
+    fieldGroup("lblRelOldEmail", input("releaseOldEmailInput", "field", { type: "email" }))
+  );
+  oRelBox.append(oRelGrid, btn("ownerReleaseIdBtn", "btn btn-outline btn-sm", ""));
+
+  const oDirBox = n("div", "sub-card");
+  const oDirHead = n("div", "section-head");
+  oDirHead.append(n("h3", "", { id: "ownerUsersHeading" }), n("span", "gold-pill", { id: "ownerDirCountPill" }, "0"));
+  oDirBox.append(oDirHead, input("ownerDirSearchInput", "field", { type: "search" }), n("div", "feed-stack", { id: "ownerDirectoryList" }));
+  owUsers.append(oDirBox, oIssueBox, oRelBox);
+
+  // 8c. Owner Revoked Registry (Searchable + Grouped Filter Pills + Pagination!)
+  const owRevoked = n("div", "subtab-pane hidden", { id: "ow-pane-revoked" });
+  const oRevBox = n("div", "sub-card");
+  oRevBox.append(n("h3", "", { id: "ownerRevokeHeading" }));
   const oRevForm = n("form", "stack-form", { id: "ownerRevokeForm" });
-  const oRevRow = n("div", "form-row");
+  const oRevRow = n("div", "form-grid-3");
   oRevRow.append(
-    input("revokeEmailInput", "field", { type: "email" }),
-    input("revokeIdInput", "field uppercase", { type: "text" }),
-    input("revokeDeviceInput", "field", { type: "text" })
+    fieldGroup("lblRevEmail", input("revokeEmailInput", "field", { type: "email" })),
+    fieldGroup("lblRevId", input("revokeIdInput", "field uppercase", { type: "text" })),
+    fieldGroup("lblRevDevice", input("revokeDeviceInput", "field", { type: "text" }))
   );
-  const oRevActs = n("div", "hero-actions");
+  const oRevActs = n("div", "inline-actions");
   oRevActs.append(btn("ownerBlockBtn", "btn btn-danger", ""), btn("ownerUnblockBtn", "btn btn-primary", ""));
   oRevForm.append(oRevRow, oRevActs);
+  oRevBox.append(oRevForm);
 
-  const oAppRelForm = n("form", "stack-form", { id: "ownerReleaseForm" });
-  const oAppRelRow = n("div", "form-row");
-  oAppRelRow.append(
-    input("relVerCode", "field", { type: "number", min: "1", value: "34", required: "required" }),
-    input("relVerName", "field", { type: "text", value: "34.0", required: "required" }),
-    input("relMinCode", "field", { type: "number", min: "0", value: "0" })
+  const oRevListBox = n("div", "sub-card");
+  const oRevHead = n("div", "section-head");
+  oRevHead.append(n("h3", "", { id: "ownerRevokedHeading" }), n("span", "gold-pill", { id: "ownerRevCountPill" }, "0"));
+  const revFilterBar = n("div", "chip-bar", { id: "revFilterBar" });
+  [
+    ["revFilterAll", "all", true],
+    ["revFilterEmails", "email", false],
+    ["revFilterIds", "schoolId", false],
+    ["revFilterDevices", "deviceId", false],
+    ["revFilterUsers", "userId", false]
+  ].forEach(([id, kind, active]) => {
+    revFilterBar.append(btn(id, `action-chip${active ? " active" : ""}`, "", "button", { "data-rev-filter": kind }));
+  });
+  oRevListBox.append(
+    oRevHead,
+    revFilterBar,
+    input("ownerRevSearchInput", "field", { type: "search" }),
+    n("div", "feed-stack", { id: "ownerRevokedList" }),
+    btn("ownerRevShowMoreBtn", "btn btn-outline btn-sm hidden", "")
   );
-  oAppRelForm.append(
-    oAppRelRow,
-    input("relUrlInput", "field", { type: "url", placeholder: "https://" }),
-    toggleRow("relMandatoryLbl", "relMandatory", false),
-    btn("publishReleaseBtn", "btn btn-primary btn-sm", "", "submit")
-  );
+  owRevoked.append(oRevBox, oRevListBox);
 
+  // 8d. Owner Device Requests
+  const owDevices = n("div", "subtab-pane hidden", { id: "ow-pane-devices" });
+  const oDevBox = n("div", "sub-card");
+  oDevBox.append(n("h3", "", { id: "ownerDeviceReqHeading" }), n("div", "feed-stack", { id: "ownerDeviceReqList" }));
+  owDevices.append(oDevBox);
+
+  // 8e. Owner Live Remote Config & Quiz Publisher
+  const owConfig = n("div", "subtab-pane hidden", { id: "ow-pane-config" });
+  const oCfgBox = n("div", "sub-card");
+  oCfgBox.append(n("h3", "", { id: "ownerRemoteHeading" }));
   const oRemoteForm = n("form", "stack-form", { id: "ownerRemoteForm" });
   const oFlagsGrid = n("div", "toggle-list");
   oFlagsGrid.append(
@@ -377,83 +793,78 @@ export function buildAuthenticatedWorkspaceDom(defaultApkUrl) {
     toggleRow("rfBrowserLbl", "rfBrowser", true),
     toggleRow("rfAssistantLbl", "rfAssistant", true)
   );
-  const oRemoteActs = n("div", "hero-actions");
+  const oRemoteActs = n("div", "inline-actions");
   oRemoteActs.append(
-    btn("saveRemoteConfigBtn", "btn btn-gold btn-sm", "", "submit"),
-    btn("clearRemoteAnnBtn", "btn btn-outline btn-sm", "")
+    btn("saveRemoteConfigBtn", "btn btn-gold", "", "submit"),
+    btn("clearRemoteAnnBtn", "btn btn-outline", "")
   );
   oRemoteForm.append(
     oFlagsGrid,
-    input("rfReminderInput", "field", { type: "text", maxlength: "300" }),
-    input("rfAnnouncementInput", "field", { type: "text", maxlength: "400" }),
+    fieldGroup("lblRfReminder", input("rfReminderInput", "field", { type: "text", maxlength: "300" })),
+    fieldGroup("lblRfAnn", input("rfAnnouncementInput", "field", { type: "text", maxlength: "400" })),
     oRemoteActs
   );
+  oCfgBox.append(oRemoteForm);
 
+  const oQuizBox = n("div", "sub-card");
   const oRemoteQuizForm = n("form", "stack-form", { id: "ownerRemoteQuizForm" });
-  const oQOpts1 = n("div", "form-row");
+  const oQOpts1 = n("div", "form-grid-2");
   oQOpts1.append(
     input("rqOpt1", "field", { type: "text", required: "required" }),
     input("rqOpt2", "field", { type: "text", required: "required" })
   );
-  const oQOpts2 = n("div", "form-row");
+  const oQOpts2 = n("div", "form-grid-2");
   oQOpts2.append(
     input("rqOpt3", "field", { type: "text", required: "required" }),
     input("rqOpt4", "field", { type: "text", required: "required" })
   );
-  const oQAnsRow = n("div", "form-row");
+  const oQAnsRow = n("div", "form-grid-2");
   oQAnsRow.append(
-    selectEl("rqAnswerIdx", "field", [["0", "1"], ["1", "2"], ["2", "3"], ["3", "4"]]),
-    input("rqExplainInput", "field", { type: "text", maxlength: "300" })
+    fieldGroup("lblRqAns", selectEl("rqAnswerIdx", "field", [["0", "1"], ["1", "2"], ["2", "3"], ["3", "4"]])),
+    fieldGroup("lblRqExplain", input("rqExplainInput", "field", { type: "text", maxlength: "300" }))
   );
   oRemoteQuizForm.append(
     n("h3", "", { id: "remoteQuizHeading" }),
-    input("rqQuestionInput", "field", { type: "text", required: "required", maxlength: "300" }),
+    fieldGroup("lblRqQuestion", input("rqQuestionInput", "field", { type: "text", required: "required", maxlength: "300" })),
     oQOpts1,
     oQOpts2,
     oQAnsRow,
-    btn("rqAddBtn", "btn btn-primary btn-sm", "", "submit")
+    btn("rqAddBtn", "btn btn-primary", "", "submit")
   );
+  oQuizBox.append(oRemoteQuizForm);
+  owConfig.append(oCfgBox, oQuizBox);
 
-  ownerCard.append(
-    oHead,
-    n("p", "muted", { id: "ownerWarning" }),
-    btn("restoreDirectorBtn", "btn btn-gold", ""),
-    n("hr", "divider"),
-    n("h3", "", { id: "ownerRemoteHeading" }),
-    oRemoteForm,
-    oRemoteQuizForm,
-    n("hr", "divider"),
-    n("h3", "", { id: "ownerIssueHeading" }),
-    oIssueForm,
-    n("div", "alert-box hidden", { id: "ownerIssuedResult" }),
-    n("hr", "divider"),
-    n("h3", "", { id: "ownerReleaseHeading" }),
-    oRelRow,
-    n("hr", "divider"),
-    n("h3", "", { id: "ownerRevokeHeading" }),
-    oRevForm,
-    n("hr", "divider"),
-    n("h3", "", { id: "ownerReleaseHeadingApp" }),
-    oAppRelForm,
-    n("hr", "divider"),
-    n("h3", "", { id: "ownerUsersHeading" }),
-    n("div", "", { id: "ownerDirectoryList" }),
-    n("hr", "divider"),
-    n("h3", "", { id: "ownerRevokedHeading" }),
-    n("div", "", { id: "ownerRevokedList" }),
-    n("hr", "divider"),
-    n("h3", "", { id: "ownerDeviceReqHeading" }),
-    n("div", "", { id: "ownerDeviceReqList" })
+  // 8f. Owner Releases Banner Publisher (EVERY input cleanly labeled!)
+  const owReleases = n("div", "subtab-pane hidden", { id: "ow-pane-releases" });
+  const oAppRelBox = n("div", "sub-card");
+  oAppRelBox.append(n("h3", "", { id: "ownerReleaseHeadingApp" }));
+  const oAppRelForm = n("form", "stack-form", { id: "ownerReleaseForm" });
+  const oAppRelRow = n("div", "form-grid-3");
+  oAppRelRow.append(
+    fieldGroup("lblRelVerCode", input("relVerCode", "field", { type: "number", min: "1", value: "34", required: "required" })),
+    fieldGroup("lblRelVerName", input("relVerName", "field", { type: "text", value: "34.0", required: "required" })),
+    fieldGroup("lblRelMinCode", input("relMinCode", "field", { type: "number", min: "0", value: "0" }))
   );
+  oAppRelForm.append(
+    oAppRelRow,
+    fieldGroup("lblRelUrl", input("relUrlInput", "field", { type: "url", placeholder: "https://" })),
+    toggleRow("relMandatoryLbl", "relMandatory", false),
+    btn("publishReleaseBtn", "btn btn-gold", "", "submit")
+  );
+  oAppRelBox.append(oAppRelForm);
+  owReleases.append(oAppRelBox);
 
+  ownerCard.append(oHead, owSubBar, owOverview, owUsers, owRevoked, owDevices, owConfig, owReleases);
   pSet.append(profCard, togCard, savedCard, ownerCard);
-  ws.append(pSet);
+  mainCol.append(pSet);
+
+  ws.append(sidebar, mainCol);
   frag.append(ws);
 
-  // Fullscreen Browser Modal
+  // ---------- MODALS ----------
   const bModal = n("div", "fullscreen-modal hidden", { id: "browserModal", role: "dialog", "aria-modal": "true" });
   const bTop = n("div", "modal-topbar");
-  const bActs = n("div", "session-actions");
+  const bActs = n("div", "inline-actions");
   bActs.append(
     n("a", "btn btn-gold btn-sm", { id: "openExternalChromeLink", href: "https://quran.com", target: "_blank", rel: "noopener" }),
     btn("closeBrowserBtn", "btn btn-outline-light btn-sm", "")
@@ -469,7 +880,6 @@ export function buildAuthenticatedWorkspaceDom(defaultApkUrl) {
   bModal.append(bTop, bTool, n("iframe", "browser-frame", { id: "browserIframe", sandbox: "allow-scripts allow-same-origin allow-forms allow-popups", title: "DH 01" }));
   frag.append(bModal);
 
-  // Fullscreen DH Assistant Modal
   const aModal = n("div", "fullscreen-modal hidden", { id: "assistantModal", role: "dialog", "aria-modal": "true" });
   const aTop = n("div", "modal-topbar");
   aTop.append(n("strong", "", { id: "assistantTitle" }), btn("closeAssistantBtn", "btn btn-outline-light btn-sm", ""));
@@ -478,18 +888,16 @@ export function buildAuthenticatedWorkspaceDom(defaultApkUrl) {
   aModal.append(aTop, n("div", "chat-messages", { id: "assistantMessages" }), aForm);
   frag.append(aModal);
 
-  // Comments Modal
   const cModal = n("div", "modal-backdrop hidden", { id: "commentsModal", role: "dialog", "aria-modal": "true" });
   const cCard = n("div", "modal-card");
   const cHead = n("div", "section-head");
   cHead.append(n("h2", "", { id: "commentsTitle" }), btn("closeCommentsBtn", "icon-btn-dark", "✕"));
-  const cForm = n("form", "form-row", { id: "commentForm" });
+  const cForm = n("form", "inline-actions", { id: "commentForm" });
   cForm.append(input("commentInput", "field", { type: "text", required: "required", maxlength: "400" }), btn("sendCommentBtn", "btn btn-primary btn-sm", "", "submit"));
   cCard.append(cHead, n("div", "scroll-list", { id: "commentsList" }), cForm);
   cModal.append(cCard);
   frag.append(cModal);
 
-  // Forward Modal
   const fwModal = n("div", "modal-backdrop hidden", { id: "forwardModal", role: "dialog", "aria-modal": "true" });
   const fwCard = n("div", "modal-card");
   const fwHead = n("div", "section-head");
@@ -498,7 +906,6 @@ export function buildAuthenticatedWorkspaceDom(defaultApkUrl) {
   fwModal.append(fwCard);
   frag.append(fwModal);
 
-  // iOS Safari Modal (post-login ONLY!)
   const iosModal = n("div", "modal-backdrop hidden", { id: "iosModal", role: "dialog", "aria-modal": "true" });
   const iosCard = n("div", "modal-card");
   const ol = n("ol");

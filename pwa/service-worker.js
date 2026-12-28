@@ -1,4 +1,4 @@
-const CACHE_NAME = "dh01-pwa-v34-0";
+const CACHE_NAME = "dh01-pwa-v35-0";
 // Only precache the minimal hard login wall at install time.
 // Authenticated modules (workspace-ui.js, mushaf-data.js, quiz-data.js) are NEVER prefetched pre-login.
 const APP_SHELL = [
@@ -10,8 +10,7 @@ const APP_SHELL = [
   "./tts-assistant.js",
   "./firebase-client.js",
   "./manifest.json",
-  "./icons/icon-192.svg",
-  "./icons/icon-512.svg"
+  "./icons/logo.png"
 ];
 
 const NETWORK_FIRST_PATHS = [

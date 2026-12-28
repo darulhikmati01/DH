@@ -49,6 +49,16 @@ service cloud.firestore {
              );
     }
 
+    // Strict DH 01 Web/Internet Policy:
+    // DIRECTORS, TEACHERS, and ADMINS are blocked from adding/creating students over the web/internet.
+    // Only the single verified School Owner (isBootstrappedAdmin()) may issue/create student records remotely.
+    function isBlockedWebStudentCreator() {
+      return isSignedIn() &&
+             !isBootstrappedAdmin() &&
+             exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['DIRECTOR', 'TEACHER', 'ADMIN'];
+    }
+
     function isValidTimestamp(ts) {
       return ts is timestamp && ts <= request.time;
     }
@@ -314,7 +324,9 @@ service cloud.firestore {
       match /students/{studentDocId} {
         allow get: if isOwner(userId) && isValidId(studentDocId);
         allow list: if isOwner(userId);
+        // Block DIRECTORS, TEACHERS, and ADMINS from creating student records over the web/internet.
         allow create: if isOwner(userId) &&
+                         !isBlockedWebStudentCreator() &&
                          isValidId(studentDocId) &&
                          incoming().userId == userId &&
                          incoming().keys().hasAll([
@@ -470,7 +482,9 @@ service cloud.firestore {
                         )
                       )
                     );
+      // Block non-owner admins (DIRECTOR / TEACHER / ADMIN) from creating STUDENT portal accounts over the web/internet.
       allow create: if isAdmin() &&
+                       (isBootstrappedAdmin() || incoming().role != 'STUDENT') &&
                        isValidId(schoolIdKey) &&
                        incoming().schoolIdNo == schoolIdKey &&
                        incoming().keys().hasAll([

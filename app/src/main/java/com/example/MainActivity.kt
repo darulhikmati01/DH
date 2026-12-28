@@ -203,6 +203,8 @@ class MainActivity : ComponentActivity() {
     private var displayManager: DisplayManager? = null
     private var recordingCallback: Consumer<Int>? = null
 
+    private var allowOwnerScreenshots = false
+
     private val displayListener = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(displayId: Int) = evaluateCaptureDisplays()
         override fun onDisplayRemoved(displayId: Int) = evaluateCaptureDisplays()
@@ -217,7 +219,28 @@ class MainActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
     }
 
+    fun updateScreenshotPolicy(allowForOwner: Boolean) {
+        if (allowOwnerScreenshots == allowForOwner) {
+            if (!allowForOwner) enforceSecureWindowFlags()
+            return
+        }
+        allowOwnerScreenshots = allowForOwner
+        if (allowForOwner) {
+            // Owner (@Darul Hikam 01) ONLY is allowed to capture screenshots on their own device.
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            isScreenCaptureActive.value = false
+        } else {
+            // Strictly block screenshots & recording for all other roles and pre-login screens.
+            enforceSecureWindowFlags()
+            evaluateCaptureDisplays()
+        }
+    }
+
     private fun evaluateCaptureDisplays() {
+        if (allowOwnerScreenshots) {
+            isScreenCaptureActive.value = false
+            return
+        }
         val dm = displayManager ?: return
         val suspiciousDisplay = dm.displays.any { d ->
             if (d.displayId == Display.DEFAULT_DISPLAY) return@any false
@@ -237,7 +260,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Strict anti-screenshot, anti-screen-recording, and anti-casting protection across DH 01
+        // Strict anti-screenshot lock enabled by default before login; cleared only for verified Owner.
         enforceSecureWindowFlags()
         displayManager = getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
         configureAppCheck(this, intent)
@@ -249,11 +272,17 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        enforceSecureWindowFlags()
+        if (!allowOwnerScreenshots) {
+            enforceSecureWindowFlags()
+        }
         displayManager?.registerDisplayListener(displayListener, null)
         evaluateCaptureDisplays()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
             val cb = Consumer<Int> { state ->
+                if (allowOwnerScreenshots) {
+                    isScreenCaptureActive.value = false
+                    return@Consumer
+                }
                 val active = state == WindowManager.SCREEN_RECORDING_STATE_VISIBLE
                 isScreenCaptureActive.value = active
                 if (active) {
@@ -262,7 +291,7 @@ class MainActivity : ComponentActivity() {
             }
             recordingCallback = cb
             val initialState = windowManager.addScreenRecordingCallback(mainExecutor, cb)
-            val activeNow = initialState == WindowManager.SCREEN_RECORDING_STATE_VISIBLE
+            val activeNow = !allowOwnerScreenshots && initialState == WindowManager.SCREEN_RECORDING_STATE_VISIBLE
             isScreenCaptureActive.value = activeNow
             if (activeNow) {
                 IslamicSoundManager.getInstance(applicationContext).stopSpeaking()
@@ -272,8 +301,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        enforceSecureWindowFlags()
-        evaluateCaptureDisplays()
+        if (allowOwnerScreenshots) {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            isScreenCaptureActive.value = false
+        } else {
+            enforceSecureWindowFlags()
+            evaluateCaptureDisplays()
+        }
     }
 
     override fun onStop() {
@@ -325,6 +359,13 @@ fun DarulHikamApp(isScreenRecording: Boolean = false) {
 
     val authStateFlow = remember { Firebase.auth.authStateFlow() }
     val currentUser by authStateFlow.collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
+    val hostActivity = LocalActivity.current as? MainActivity
+
+    LaunchedEffect(currentUser?.uid) {
+        if (currentUser == null) {
+            hostActivity?.updateScreenshotPolicy(allowForOwner = false)
+        }
+    }
 
     // Global app-wide immersive fullscreen (hides status bar, notification icons & nav bars)
     com.example.ui.components.ImmersiveFullscreenEffect(
@@ -449,10 +490,18 @@ private fun DarulHikamAuthenticatedApp(currentUserId: String) {
     val syncStatusBanner by viewModel.syncStatusBanner.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
 
+    // Strictly allow screenshots ONLY when signed in and portal-verified as the single Owner account.
+    val mainActivity = activity as? MainActivity
+    val ownerScreenshotAllowed = portalCredentialsVerified && (activeUser?.isSingleOwnerAccount() == true)
+    LaunchedEffect(ownerScreenshotAllowed, mainActivity) {
+        mainActivity?.updateScreenshotPolicy(allowForOwner = ownerScreenshotAllowed)
+    }
+
     // Lock the session whenever the user leaves or backgrounds the app (ignore screen rotation).
-    DisposableEffect(lifecycleOwner, viewModel, activity) {
+    DisposableEffect(lifecycleOwner, viewModel, activity, mainActivity) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP && activity?.isChangingConfigurations != true) {
+                mainActivity?.updateScreenshotPolicy(allowForOwner = false)
                 showTopMenu = false
                 showExitConfirm = false
                 showSignOutConfirm = false
@@ -463,6 +512,7 @@ private fun DarulHikamAuthenticatedApp(currentUserId: String) {
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
+            mainActivity?.updateScreenshotPolicy(allowForOwner = false)
             lifecycleOwner.lifecycle.removeObserver(observer)
         }
     }

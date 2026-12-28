@@ -1,7 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 192 192">
-  <rect width="192" height="192" rx="40" fill="#123D2B"/>
-  <rect x="14" y="14" width="164" height="164" rx="30" fill="none" stroke="#C9A44C" stroke-width="5"/>
-  <polygon points="96,26 113,56 147,56 124,81 134,114 96,98 58,114 68,81 45,56 79,56" fill="#1D6245" stroke="#C9A44C" stroke-width="2.5"/>
-  <text x="96" y="103" text-anchor="middle" font-family="Georgia, serif" font-weight="700" font-size="38" fill="#F6EED9">DH 01</text>
-  <text x="96" y="138" text-anchor="middle" font-family="system-ui, sans-serif" font-weight="600" font-size="13" letter-spacing="2" fill="#C9A44C">DARUL HIKAM</text>
-</svg>
