@@ -3079,10 +3079,10 @@ class SchoolRepository(
             AuditLogEntity(
                 action = "Student Promoted",
                 category = "ACADEMIC",
-                actorName = actor.fullName,
+                actorName = "${actor.fullName} (UID:${actor.id})",
                 actorRole = actor.role,
                 targetRef = student.studentCode,
-                details = "$prevLevel -> ${targetLevel.name}"
+                details = "$prevLevel -> ${targetLevel.name} • actorUid=${actor.id} • role=${actor.role} • student=${student.studentCode}"
             )
         )
     }
@@ -3118,10 +3118,10 @@ class SchoolRepository(
             AuditLogEntity(
                 action = "Branch Transfer",
                 category = "STUDENT",
-                actorName = actor.fullName,
+                actorName = "${actor.fullName} (UID:${actor.id})",
                 actorRole = actor.role,
                 targetRef = student.studentCode,
-                details = "$prevBranch -> ${targetBranch.name} (ID preserved)"
+                details = "$prevBranch -> ${targetBranch.name} (ID preserved) • actorUid=${actor.id} • role=${actor.role}"
             )
         )
     }
@@ -5037,17 +5037,28 @@ class SchoolRepository(
         } else null
     }
 
+    private fun requireOwnerOrDirector(actor: UserAccountEntity): Result<Unit>? {
+        val allowed = actor.isSingleOwnerAccount() ||
+            actor.role == UserRole.SUPER_ADMIN.name ||
+            actor.role == UserRole.DIRECTOR.name
+        return if (!allowed) {
+            Result.failure(
+                SecurityException("Wannan iko na Mai Makaranta (SUPER_ADMIN) da Darakta (DIRECTOR) kaɗai ne. / Owner & Director only.")
+            )
+        } else null
+    }
+
     suspend fun deleteStudentByOwner(student: StudentEntity, actor: UserAccountEntity): Result<Unit> {
-        requireSingleOwner(actor)?.let { return it }
+        requireOwnerOrDirector(actor)?.let { return it }
         dao.deleteStudentById(student.id)
         dao.insertAuditLog(
             AuditLogEntity(
-                action = "Student Deleted (Owner)",
+                action = "Student Deleted (${actor.role})",
                 category = "STUDENT",
-                actorName = actor.fullName,
+                actorName = "${actor.fullName} (UID:${actor.id})",
                 actorRole = actor.role,
                 targetRef = student.studentCode,
-                details = "Owner deleted student ${student.fullName} (${student.studentCode})"
+                details = "Removed student ${student.fullName} (${student.studentCode}) cross-creator • actorUid=${actor.id}"
             )
         )
         return Result.success(Unit)

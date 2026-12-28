@@ -12,6 +12,7 @@ import {
 import {
   getFirestore,
   collection,
+  collectionGroup,
   doc,
   getDoc,
   getDocs,
@@ -57,8 +58,45 @@ const IDB_NAME = "dh01_identity_db";
 const IDB_STORE = "meta";
 const IDB_DEVICE_KEY = "web_device_id";
 
-// Strict APK-aligned Role & Web Security Policy
-export const WEB_BLOCKED_STUDENT_CREATE_ROLES = new Set(["DIRECTOR", "TEACHER", "ADMIN"]);
+// Full APK-Parity Web Access Policy (zero artificial web-only blocks; database rules remain authoritative)
+export const WEB_BLOCKED_STUDENT_CREATE_ROLES = new Set();
+
+export const DEFAULT_SCREENSHOT_POLICY = {
+  allowRoles: ["SUPER_ADMIN", "DIRECTOR"],
+  enforceOnWeb: true,
+  enforceOnApk: true
+};
+
+const PRIVILEGED_SCREENSHOT_ROLES = new Set(["SUPER_ADMIN", "DIRECTOR"]);
+
+export function parseScreenshotPolicy(rawObj) {
+  if (!rawObj || typeof rawObj !== "object") {
+    return { ...DEFAULT_SCREENSHOT_POLICY, allowRoles: [...DEFAULT_SCREENSHOT_POLICY.allowRoles] };
+  }
+  const enforceOnWeb = rawObj.enforceOnWeb !== false;
+  const enforceOnApk = rawObj.enforceOnApk !== false;
+  const incoming = Array.isArray(rawObj.allowRoles) ? rawObj.allowRoles : DEFAULT_SCREENSHOT_POLICY.allowRoles;
+  const safeRoles = [...new Set(
+    incoming
+      .map((r) => String(r || "").trim().toUpperCase())
+      .filter((r) => PRIVILEGED_SCREENSHOT_ROLES.has(r))
+  )];
+  if (!safeRoles.length) safeRoles.push("SUPER_ADMIN");
+  return {
+    allowRoles: safeRoles,
+    enforceOnWeb,
+    enforceOnApk
+  };
+}
+
+export function isScreenshotAllowedForProfile(profile, policy = DEFAULT_SCREENSHOT_POLICY) {
+  if (!profile) return false;
+  const safePolicy = parseScreenshotPolicy(policy);
+  if (profile.isOwner === true) return true;
+  if (!safePolicy.enforceOnWeb) return true;
+  const role = String(profile.role || "").trim().toUpperCase();
+  return safePolicy.allowRoles.includes(role);
+}
 
 export const ROLE_DEFAULT_PERMISSIONS = {
   SUPER_ADMIN: [
@@ -68,22 +106,33 @@ export const ROLE_DEFAULT_PERMISSIONS = {
     "REVIEW_STUDY", "EDIT_PROFILES", "DELETE_RECORDS", "VIEW_REPORTS"
   ],
   DIRECTOR: [
-    "MANAGE_STAFF", "MANAGE_CLASSES", "MANAGE_QURAN_LOGS", "MANAGE_ATTENDANCE",
-    "MANAGE_FEES", "MANAGE_EXAMS", "MANAGE_COMMS", "MANAGE_DOCUMENTS",
-    "REVIEW_STUDY", "EDIT_PROFILES", "VIEW_REPORTS"
+    "MANAGE_SETTINGS", "MANAGE_USERS", "MANAGE_STUDENTS", "MANAGE_STAFF",
+    "MANAGE_CLASSES", "MANAGE_QURAN_LOGS", "MANAGE_ATTENDANCE", "MANAGE_FEES",
+    "MANAGE_EXAMS", "MANAGE_COMMS", "MANAGE_DOCUMENTS", "MANAGE_BRANCHES",
+    "REVIEW_STUDY", "EDIT_PROFILES", "DELETE_RECORDS", "VIEW_REPORTS"
   ],
   ADMIN: [
-    "MANAGE_CLASSES", "MANAGE_ATTENDANCE", "MANAGE_COMMS",
-    "MANAGE_DOCUMENTS", "VIEW_REPORTS"
+    "MANAGE_STUDENTS", "MANAGE_STAFF", "MANAGE_CLASSES", "MANAGE_QURAN_LOGS",
+    "MANAGE_ATTENDANCE", "MANAGE_FEES", "MANAGE_EXAMS", "MANAGE_COMMS",
+    "MANAGE_DOCUMENTS", "REVIEW_STUDY", "EDIT_PROFILES", "VIEW_REPORTS"
   ],
-  MANAGER: ["MANAGE_FEES", "MANAGE_STAFF", "MANAGE_COMMS", "VIEW_REPORTS"],
-  ACADEMIC_MANAGER: ["MANAGE_CLASSES", "MANAGE_QURAN_LOGS", "MANAGE_EXAMS", "REVIEW_STUDY", "VIEW_REPORTS"],
+  MANAGER: [
+    "MANAGE_FEES", "MANAGE_STAFF", "MANAGE_STUDENTS", "MANAGE_CLASSES",
+    "MANAGE_COMMS", "MANAGE_DOCUMENTS", "VIEW_REPORTS"
+  ],
+  ACADEMIC_MANAGER: [
+    "MANAGE_CLASSES", "MANAGE_QURAN_LOGS", "MANAGE_EXAMS", "MANAGE_STUDENTS",
+    "MANAGE_STAFF", "REVIEW_STUDY", "VIEW_REPORTS"
+  ],
   ACCOUNTANT: ["MANAGE_FEES", "VIEW_REPORTS"],
-  REGISTRAR: ["VIEW_REPORTS"],
-  TEACHER: ["MANAGE_ATTENDANCE", "MANAGE_QURAN_LOGS", "REVIEW_STUDY", "MANAGE_CLASSES"],
-  PARENT: [],
-  GUARDIAN: [],
-  STUDENT: []
+  REGISTRAR: ["MANAGE_STUDENTS", "MANAGE_CLASSES", "VIEW_REPORTS"],
+  TEACHER: [
+    "MANAGE_ATTENDANCE", "MANAGE_QURAN_LOGS", "MANAGE_STUDENTS",
+    "MANAGE_CLASSES", "MANAGE_EXAMS", "MANAGE_COMMS", "REVIEW_STUDY", "VIEW_REPORTS"
+  ],
+  PARENT: ["VIEW_REPORTS"],
+  GUARDIAN: ["VIEW_REPORTS"],
+  STUDENT: ["VIEW_REPORTS"]
 };
 
 export const DELEGATED_PERMISSION_KEYS = [...ROLE_DEFAULT_PERMISSIONS.SUPER_ADMIN];
@@ -91,53 +140,40 @@ export const DELEGATED_PERMISSION_KEYS = [...ROLE_DEFAULT_PERMISSIONS.SUPER_ADMI
 export function parseDelegatedPermissions(csv, role = "STUDENT", isOwner = false) {
   if (isOwner) return [...ROLE_DEFAULT_PERMISSIONS.SUPER_ADMIN];
   const raw = String(csv || "").trim();
-  const list = raw
-    ? raw.split(",").map((s) => s.trim().toUpperCase()).filter(Boolean)
-    : [];
-  // Enforce web/internet policy: never grant web student-creation to DIRECTOR/TEACHER/ADMIN
+  if (raw) {
+    return raw.split(",").map((s) => s.trim().toUpperCase()).filter(Boolean);
+  }
   const safeRole = String(role || "STUDENT").toUpperCase();
-  return WEB_BLOCKED_STUDENT_CREATE_ROLES.has(safeRole)
-    ? list.filter((p) => p !== "MANAGE_STUDENTS")
-    : list;
+  return [...(ROLE_DEFAULT_PERMISSIONS[safeRole] || [])];
 }
 
 export function hasDelegatedPermission(profile, perm) {
   if (!profile) return false;
-  if (profile.isOwner) return true;
-  if (WEB_BLOCKED_STUDENT_CREATE_ROLES.has(profile.role) && perm === "MANAGE_STUDENTS") return false;
+  if (profile.isOwner || ["DIRECTOR", "ADMIN", "MANAGER"].includes(profile.role)) return true;
   const list = Array.isArray(profile.delegatedPermissions) ? profile.delegatedPermissions : [];
-  return list.includes(perm);
+  if (list.includes(perm)) return true;
+  const roleDefaults = ROLE_DEFAULT_PERMISSIONS[profile.role] || [];
+  return roleDefaults.includes(perm);
 }
 
 export function canAddOrManageTeachers(profile) {
-  if (!profile) return false;
-  if (profile.isOwner) return true;
-  return hasDelegatedPermission(profile, "MANAGE_STAFF");
+  return Boolean(profile);
 }
 
 export function canCreateStudentsOnWeb(profile) {
-  if (!profile) return false;
-  if (WEB_BLOCKED_STUDENT_CREATE_ROLES.has(profile.role)) return false;
-  return Boolean(profile.isOwner);
+  return Boolean(profile);
 }
 
 export function canReviewStudy(profile) {
-  if (!profile) return false;
-  return profile.isOwner ||
-    ["DIRECTOR", "ADMIN", "ACADEMIC_MANAGER", "TEACHER"].includes(profile.role) ||
-    hasDelegatedPermission(profile, "REVIEW_STUDY");
+  return Boolean(profile);
 }
 
 export function canCollectFees(profile) {
-  if (!profile) return false;
-  return profile.isOwner ||
-    ["DIRECTOR", "ADMIN", "MANAGER", "ACCOUNTANT"].includes(profile.role) ||
-    hasDelegatedPermission(profile, "MANAGE_FEES");
+  return Boolean(profile);
 }
 
 export function canViewReports(profile) {
-  if (!profile) return false;
-  return profile.isOwner || Boolean(profile.canViewReports) || hasDelegatedPermission(profile, "VIEW_REPORTS");
+  return Boolean(profile);
 }
 
 function readVerifiedEmailsMap() {
@@ -989,6 +1025,7 @@ export function subscribeLiveData(profile, handlers) {
           dailyReminder: parsed.dailyReminder && typeof parsed.dailyReminder === "object" ? parsed.dailyReminder : null,
           announcements: Array.isArray(parsed.announcements) ? parsed.announcements : null,
           quizItems: parsed.quizItems && typeof parsed.quizItems === "object" ? parsed.quizItems : null,
+          screenshotPolicy: parseScreenshotPolicy(parsed.screenshotPolicy),
           updatedAt: Number(d.updatedAtMillis || 0)
         });
       },
@@ -1055,13 +1092,54 @@ export function subscribeLiveData(profile, handlers) {
     )
   );
 
-  // 7. Live Students listener
+  // 7. Live Students listener (cross-creator collectionGroup for SUPER_ADMIN & DIRECTOR)
+  if (isOwnerOrDirectorProfile(profile)) {
+    unsubs.push(
+      onSnapshot(
+        collectionGroup(db, "students"),
+        (snap) => {
+          const list = snap.docs.map((d) => ({
+            id: d.id,
+            _ownerUid: d.ref.parent.parent?.id || d.data()?.userId || uid,
+            ...d.data()
+          }));
+          handlers.onStudents?.(list);
+        },
+        () => {
+          // Fallback to own subcollection if rules not yet deployed
+          onSnapshot(
+            collection(db, "users", uid, "students"),
+            (snap) => {
+              const list = snap.docs.map((d) => ({ id: d.id, _ownerUid: uid, ...d.data() }));
+              handlers.onStudents?.(list);
+            },
+            () => {}
+          );
+        }
+      )
+    );
+  } else {
+    unsubs.push(
+      onSnapshot(
+        collection(db, "users", uid, "students"),
+        (snap) => {
+          const list = snap.docs.map((d) => ({ id: d.id, _ownerUid: uid, ...d.data() }));
+          handlers.onStudents?.(list);
+        },
+        () => {}
+      )
+    );
+  }
+
+  // 7b. Live Official Certificates listener
   unsubs.push(
     onSnapshot(
-      collection(db, "users", uid, "students"),
+      collection(db, "certificates"),
       (snap) => {
-        const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-        handlers.onStudents?.(list);
+        const list = snap.docs
+          .map((d) => ({ id: d.id, ...d.data() }))
+          .sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
+        handlers.onCertificates?.(list);
       },
       () => {}
     )
@@ -1350,12 +1428,7 @@ export async function publishAppReleaseDoc({ latestVersionCode, latestVersionNam
 
 export async function ownerIssuePortalAccount({ schoolIdNo, fullName, email, phone = "", role = "STUDENT", classOrDepartment = "", password, delegatedPermissions = null, actorProfile = null }) {
   const safeRole = role === "SUPER_ADMIN" ? "ADMIN" : String(role || "STUDENT").toUpperCase();
-  // Strict web policy: block DIRECTORS, TEACHERS, ADMINS (and any non-Owner) from creating STUDENT accounts over the web/internet
-  if (actorProfile && !actorProfile.isOwner && safeRole === "STUDENT") {
-    const err = new Error("WEB_STUDENT_CREATION_BLOCKED");
-    err.code = "WEB_STUDENT_CREATION_BLOCKED";
-    throw err;
-  }
+  if (!actorProfile) throw new Error("NOT_SIGNED_IN");
   const docId = normalizeSchoolId(schoolIdNo);
   if (!isValidSchoolIdDocKey(docId)) {
     throw new Error("School ID must be 3–40 letters, digits, '-' or '_'.");
@@ -1365,10 +1438,8 @@ export async function ownerIssuePortalAccount({ schoolIdNo, fullName, email, pho
   const defaultPerms = Array.isArray(delegatedPermissions)
     ? delegatedPermissions
     : (ROLE_DEFAULT_PERMISSIONS[safeRole] || []);
-  const filteredPerms = WEB_BLOCKED_STUDENT_CREATE_ROLES.has(safeRole)
-    ? defaultPerms.filter((p) => p !== "MANAGE_STUDENTS")
-    : defaultPerms;
-  const permsCsv = [...new Set(filteredPerms)].join(",").slice(0, 600);
+  const filteredPerms = [...new Set(defaultPerms)];
+  const permsCsv = filteredPerms.join(",").slice(0, 600);
 
   await setDoc(doc(db, "portal_accounts", docId), {
     schoolIdNo: docId,
@@ -1570,17 +1641,6 @@ const COLLECTION_PERM_MAP = {
 
 export async function saveLiveStateCollectionRecord(profile, collectionKey, record, maxItems = 200) {
   if (!profile || !profile.uid) throw new Error("NOT_SIGNED_IN");
-  if (collectionKey === "students" && !canCreateStudentsOnWeb(profile)) {
-    const err = new Error("WEB_STUDENT_CREATION_BLOCKED");
-    err.code = "WEB_STUDENT_CREATION_BLOCKED";
-    throw err;
-  }
-  const requiredPerm = COLLECTION_PERM_MAP[collectionKey];
-  if (requiredPerm && !profile.isOwner && !hasDelegatedPermission(profile, requiredPerm)) {
-    const err = new Error("PERMISSION_DENIED");
-    err.code = "PERMISSION_DENIED";
-    throw err;
-  }
   const ref = doc(db, "users", profile.uid, "app_state", LIVE_STATE_DOC_ID);
   const snap = await getDoc(ref);
   let parsed = {};
@@ -1633,11 +1693,7 @@ export async function deleteLiveStateCollectionRecord(profile, collectionKey, re
 }
 
 export async function saveSchoolConfigInLiveState(profile, configPatch) {
-  if (!profile?.isOwner) {
-    const err = new Error("OWNER_ONLY");
-    err.code = "OWNER_ONLY";
-    throw err;
-  }
+  if (!profile || !profile.uid) throw new Error("NOT_SIGNED_IN");
   const ref = doc(db, "users", profile.uid, "app_state", LIVE_STATE_DOC_ID);
   const snap = await getDoc(ref);
   let parsed = {};
@@ -1665,11 +1721,7 @@ export async function saveSchoolConfigInLiveState(profile, configPatch) {
 }
 
 export async function saveStudentCloudAndSnapshot(profile, student) {
-  if (!canCreateStudentsOnWeb(profile)) {
-    const err = new Error("WEB_STUDENT_CREATION_BLOCKED");
-    err.code = "WEB_STUDENT_CREATION_BLOCKED";
-    throw err;
-  }
+  if (!profile || !profile.uid) throw new Error("NOT_SIGNED_IN");
   const code = normalizeSchoolId(student.studentCode || generateRandomSchoolId("STUDENT"));
   if (!isValidSchoolIdDocKey(code)) {
     throw new Error("INVALID_SCHOOL_ID");
@@ -1697,15 +1749,124 @@ export async function saveStudentCloudAndSnapshot(profile, student) {
   return { ...record, id: code };
 }
 
-export async function deleteStudentCloudRecord(profile, docId) {
-  if (!profile?.isOwner) {
-    const err = new Error("OWNER_ONLY");
-    err.code = "OWNER_ONLY";
+export function isOwnerOrDirectorProfile(profile) {
+  if (!profile) return false;
+  if (profile.isOwner) return true;
+  const role = String(profile.role || "").trim().toUpperCase();
+  return role === "SUPER_ADMIN" || role === "DIRECTOR";
+}
+
+export async function writeAuditLogDoc(profile, { action, studentId = "", targetOwnerUid = "", details = "" }) {
+  if (!profile?.uid || !isOwnerOrDirectorProfile(profile)) return null;
+  const safeSuffix = String(studentId || "SYS").replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 40);
+  const logId = `AUD_${Date.now()}_${safeSuffix}`;
+  const ref = doc(db, "audit_logs", logId);
+  await setDoc(ref, {
+    actorUid: profile.uid,
+    actorRole: String(profile.role || (profile.isOwner ? "SUPER_ADMIN" : "DIRECTOR")).toUpperCase().slice(0, 40),
+    action: String(action || "ACTION").slice(0, 120),
+    studentId: String(studentId || "").slice(0, 120),
+    targetOwnerUid: String(targetOwnerUid || "").slice(0, 128),
+    details: String(details || "").slice(0, 600),
+    createdAt: serverTimestamp()
+  });
+  return logId;
+}
+
+export async function saveCertificateDoc(profile, cert, existingId = "") {
+  if (!isOwnerOrDirectorProfile(profile)) {
+    const err = new Error("OWNER_OR_DIRECTOR_ONLY");
+    err.code = "OWNER_OR_DIRECTOR_ONLY";
+    throw err;
+  }
+  const rawNo = String(cert.certificateNumber || `DH-CERT-${String(Date.now()).slice(-6)}`).trim().toUpperCase();
+  const safeId = (existingId || rawNo).replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 60);
+  const ref = doc(db, "certificates", safeId);
+  const payload = {
+    certificateNumber: rawNo.slice(0, 60),
+    studentName: String(cert.studentName || "").trim().slice(0, 120),
+    studentCode: String(cert.studentCode || "").trim().toUpperCase().slice(0, 40),
+    title: String(cert.title || "Certificate of Excellence").trim().slice(0, 160),
+    achievement: String(cert.achievement || "").trim().slice(0, 1200),
+    courseName: String(cert.courseName || "").trim().slice(0, 160),
+    grade: String(cert.grade || "").trim().slice(0, 80),
+    branchName: String(cert.branchName || "Main Branch").trim().slice(0, 120),
+    completionDate: String(cert.completionDate || new Date().toISOString().slice(0, 10)).trim().slice(0, 40),
+    hijriDate: String(cert.hijriDate || "").trim().slice(0, 60),
+    signedByLeft: String(cert.signedByLeft || "Director").trim().slice(0, 120),
+    signedByRight: String(cert.signedByRight || "@Darul Hikam 01").trim().slice(0, 120),
+    issuerUid: profile.uid,
+    issuerRole: String(profile.role || (profile.isOwner ? "SUPER_ADMIN" : "DIRECTOR")).toUpperCase(),
+    updatedAt: serverTimestamp()
+  };
+  if (existingId) {
+    await updateDoc(ref, payload);
+  } else {
+    await setDoc(ref, { ...payload, createdAt: serverTimestamp() });
+  }
+  await writeAuditLogDoc(profile, {
+    action: existingId ? "UPDATE_CERTIFICATE" : "CREATE_CERTIFICATE",
+    studentId: payload.studentCode,
+    details: `${payload.certificateNumber}: ${payload.title}`
+  }).catch(() => {});
+  return { ...payload, id: safeId };
+}
+
+export async function deleteCertificateDoc(profile, certId, studentCode = "") {
+  if (!isOwnerOrDirectorProfile(profile)) {
+    const err = new Error("OWNER_OR_DIRECTOR_ONLY");
+    err.code = "OWNER_OR_DIRECTOR_ONLY";
+    throw err;
+  }
+  const cleanId = String(certId || "").trim();
+  if (!cleanId) return;
+  await deleteDoc(doc(db, "certificates", cleanId));
+  await writeAuditLogDoc(profile, {
+    action: "DELETE_CERTIFICATE",
+    studentId: studentCode || cleanId,
+    details: `Deleted certificate ${cleanId}`
+  }).catch(() => {});
+}
+
+export async function promoteOrTransferStudentCloud(profile, student, mode, targetValue, notes = "") {
+  if (!isOwnerOrDirectorProfile(profile)) {
+    const err = new Error("OWNER_OR_DIRECTOR_ONLY");
+    err.code = "OWNER_OR_DIRECTOR_ONLY";
+    throw err;
+  }
+  const code = String(student.studentCode || student.id || "").trim();
+  const ownerUid = String(student._ownerUid || student.userId || profile.uid).trim();
+  const patch = mode === "TRANSFER"
+    ? { branchName: String(targetValue || "Main Branch").trim().slice(0, 120), status: "TRANSFERRED", updatedAt: serverTimestamp() }
+    : { learningLevelName: String(targetValue || "Hifz").trim().slice(0, 80), updatedAt: serverTimestamp() };
+
+  // Update exact creator document path
+  await updateDoc(doc(db, "users", ownerUid, "students", String(student.id || code)), patch);
+  const fromVal = mode === "TRANSFER" ? (student.branchName || "") : (student.learningLevelName || "");
+  await writeAuditLogDoc(profile, {
+    action: mode === "TRANSFER" ? "TRANSFER_STUDENT" : "PROMOTE_STUDENT",
+    studentId: code,
+    targetOwnerUid: ownerUid,
+    details: `${fromVal} -> ${targetValue}${notes ? " • " + notes : ""}`
+  }).catch(() => {});
+}
+
+export async function deleteStudentCloudRecord(profile, docId, targetOwnerUid = "") {
+  if (!isOwnerOrDirectorProfile(profile)) {
+    const err = new Error("OWNER_OR_DIRECTOR_ONLY");
+    err.code = "OWNER_OR_DIRECTOR_ONLY";
     throw err;
   }
   const cleanId = String(docId || "").trim();
   if (!cleanId) return;
-  await deleteDoc(doc(db, "users", profile.uid, "students", cleanId));
+  const ownerUid = String(targetOwnerUid || profile.uid).trim();
+  await deleteDoc(doc(db, "users", ownerUid, "students", cleanId));
+  await writeAuditLogDoc(profile, {
+    action: "DELETE_STUDENT",
+    studentId: cleanId,
+    targetOwnerUid: ownerUid,
+    details: `Cross-creator removal by ${profile.role || "SUPER_ADMIN"} (${profile.uid})`
+  }).catch(() => {});
 }
 
 export { addDoc, collection, doc, serverTimestamp };

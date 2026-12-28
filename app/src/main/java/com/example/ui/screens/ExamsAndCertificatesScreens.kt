@@ -2,6 +2,8 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -15,9 +17,15 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
@@ -416,24 +424,69 @@ fun CertificatesScreen(
     val certificates by viewModel.certificates.collectAsStateWithLifecycle()
     val students by viewModel.students.collectAsStateWithLifecycle()
     val config by viewModel.schoolConfig.collectAsStateWithLifecycle()
-    val role = activeUser?.let { r -> enumValues<UserRole>().firstOrNull { it.name == r.role } }
 
-    var showDialog by remember { mutableStateOf(false) }
+    val canCreateCertificate = activeUser?.let {
+        it.isSingleOwnerAccount() ||
+            it.role == UserRole.SUPER_ADMIN.name ||
+            it.role == UserRole.DIRECTOR.name
+    } == true
+
+    var showStudio by remember { mutableStateOf(false) }
 
     Scaffold(
-        topBar = { DarulTopBar(title = "Certificates", subtitle = "Official Qur'an Achievements", onBack = onBack) },
+        topBar = {
+            DarulTopBar(
+                title = "Create Certificate Studio",
+                subtitle = "SUPER_ADMIN & DIRECTOR Only",
+                onBack = onBack
+            )
+        },
         floatingActionButton = {
-            if (activeUser?.hasPermission(DelegatedPermission.MANAGE_EXAMS) == true && students.isNotEmpty()) {
-                FloatingActionButton(onClick = { showDialog = true }, containerColor = EmeraldDeep, contentColor = PureWhite) {
-                    Icon(Icons.Default.WorkspacePremium, contentDescription = "Issue Certificate")
+            if (canCreateCertificate && students.isNotEmpty()) {
+                FloatingActionButton(
+                    onClick = { showStudio = true },
+                    containerColor = EmeraldDeep,
+                    contentColor = GoldLight,
+                    modifier = Modifier.testTag("create_certificate_fab")
+                ) {
+                    Icon(Icons.Default.WorkspacePremium, contentDescription = "Create Certificate")
                 }
             }
         },
         containerColor = CreamBackground
     ) { padding ->
-        if (certificates.isEmpty()) {
+        if (!canCreateCertificate) {
             Box(Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
-                EmptyStatePanel(Icons.Default.WorkspacePremium, "No Certificates Issued", "Approved Qur'an achievements and Khatmul Qur'an completions appear here as printable certificates.")
+                EmptyStatePanel(
+                    Icons.Default.Lock,
+                    "Owner & Director Only",
+                    "Only SUPER_ADMIN (@Darul Hikam 01) and DIRECTOR may create, edit, or export official certificates."
+                )
+            }
+            return@Scaffold
+        }
+
+        if (certificates.isEmpty()) {
+            Column(
+                modifier = Modifier.fillMaxSize().padding(padding).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                EmptyStatePanel(
+                    Icons.Default.WorkspacePremium,
+                    "No Certificates Created Yet",
+                    "Tap Create Certificate to design official multi-column DH 01 certificates with watermark emblem and dual signature blocks."
+                )
+                if (students.isNotEmpty()) {
+                    Button(
+                        onClick = { showStudio = true },
+                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldDeep, contentColor = PureWhite),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("create_certificate_empty_btn")
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Create Official Certificate", fontWeight = FontWeight.Bold)
+                    }
+                }
             }
         } else {
             LazyColumn(
@@ -442,46 +495,85 @@ fun CertificatesScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 items(certificates, key = { it.id }) { cert ->
-                    Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = PureWhite), border = BorderStroke(1.5.dp, GoldAccent)) {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Image(
-                                    painter = painterResource(id = R.drawable.img_certificate_seal),
-                                    contentDescription = "Certificate Seal",
-                                    modifier = Modifier.size(56.dp)
-                                )
-                                Column(Modifier.weight(1f)) {
-                                    Text(cert.title, style = MaterialTheme.typography.titleMedium, color = EmeraldDeep)
-                                    Text("${cert.studentName} (${cert.studentCode})", style = MaterialTheme.typography.titleSmall)
-                                    Text("No: ${cert.certificateNumber} • ${cert.completionDate}", style = MaterialTheme.typography.labelSmall, color = GoldDark)
-                                }
-                            }
-                            Text(cert.achievement, style = MaterialTheme.typography.bodyMedium)
-                            Text("Signed by: ${cert.signedBy}", style = MaterialTheme.typography.labelSmall, color = InkMuted)
-                            Button(
-                                onClick = {
-                                    PrintHelper.printHtmlDocument(
-                                        context,
-                                        cert.certificateNumber,
-                                        """
-                                        <html><body style="font-family:Georgia,serif;padding:36px;border:8px double #c9a44c;text-align:center;background:#faf7f0">
-                                        <h1 style="color:#123d2b">${config.schoolName}</h1>
-                                        <p style="color:#8c6d23">${config.organizationName}</p>
-                                        <h2 style="margin-top:24px">${cert.title}</h2>
-                                        <p>This certifies that</p>
-                                        <h1 style="color:#123d2b">${cert.studentName}</h1>
-                                        <p><strong>Student ID:</strong> ${cert.studentCode} | <strong>Certificate No:</strong> ${cert.certificateNumber}</p>
-                                        <p style="margin:20px auto;max-width:540px">${cert.achievement}</p>
-                                        <p>Date: ${cert.completionDate} &nbsp;&nbsp;|&nbsp;&nbsp; Authorized Signature: ${cert.signedBy}</p>
-                                        </body></html>
-                                        """.trimIndent()
+                    Card(
+                        shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.cardColors(containerColor = PureWhite),
+                        border = BorderStroke(1.5.dp, GoldAccent)
+                    ) {
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            // Subtle low-opacity background watermark emblem
+                            Image(
+                                painter = painterResource(id = R.drawable.img_certificate_seal),
+                                contentDescription = null,
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .size(160.dp)
+                                    .align(Alignment.Center)
+                                    .alpha(0.08f)
+                            )
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Image(
+                                        painter = painterResource(id = R.drawable.img_certificate_seal),
+                                        contentDescription = "Certificate Seal",
+                                        modifier = Modifier.size(56.dp)
                                     )
-                                },
-                                colors = ButtonDefaults.buttonColors(containerColor = EmeraldDeep)
-                            ) {
-                                Icon(Icons.Default.Print, null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Print Official Certificate")
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            cert.title,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = EmeraldDeep,
+                                            fontWeight = FontWeight.ExtraBold
+                                        )
+                                        Text("${cert.studentName} (${cert.studentCode})", style = MaterialTheme.typography.titleSmall)
+                                        Text("No: ${cert.certificateNumber} • ${cert.completionDate}", style = MaterialTheme.typography.labelSmall, color = GoldDark)
+                                    }
+                                }
+                                Text(cert.achievement, style = MaterialTheme.typography.bodyMedium)
+                                HorizontalDivider(color = GoldAccent.copy(alpha = 0.4f))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column {
+                                        Text("Director", style = MaterialTheme.typography.labelSmall, color = InkMuted)
+                                        Text(cert.signedBy, style = MaterialTheme.typography.labelMedium, color = EmeraldDeep, fontWeight = FontWeight.Bold)
+                                    }
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        Text("Owner", style = MaterialTheme.typography.labelSmall, color = InkMuted)
+                                        Text("@Darul Hikam 01", style = MaterialTheme.typography.labelMedium, color = GoldDark, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                                Button(
+                                    onClick = {
+                                        printStyledCertificate(
+                                            context = context,
+                                            schoolName = config.schoolName,
+                                            organizationName = config.organizationName,
+                                            certificateNumber = cert.certificateNumber,
+                                            title = cert.title,
+                                            studentName = cert.studentName,
+                                            studentCode = cert.studentCode,
+                                            courseName = "Qur'an & Islamic Studies",
+                                            grade = "Distinction (Mumtaz)",
+                                            branchName = "DH 01 Main Branch",
+                                            completionDate = cert.completionDate,
+                                            hijriDate = "",
+                                            achievement = cert.achievement,
+                                            signedByLeft = cert.signedBy,
+                                            signedByRight = "@Darul Hikam 01"
+                                        )
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldDeep, contentColor = PureWhite),
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                ) {
+                                    Icon(Icons.Default.Print, null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Print / Export Official Certificate")
+                                }
                             }
                         }
                     }
@@ -490,33 +582,276 @@ fun CertificatesScreen(
         }
     }
 
-    if (showDialog) {
+    if (showStudio && students.isNotEmpty()) {
         var pickedStudent by remember { mutableStateOf(students.first()) }
         var title by remember { mutableStateOf("Certificate of Qur'an Merit") }
-        var achievement by remember { mutableStateOf("Achieved excellence in Qur'anic recitation and memorization.") }
+        var courseName by remember { mutableStateOf("Hifz & Tajweed Excellence") }
+        var grade by remember { mutableStateOf("Distinction (Mumtaz)") }
+        var hijriDate by remember { mutableStateOf("") }
+        var signedByLeft by remember { mutableStateOf(activeUser?.fullName ?: "Director") }
+        var signedByRight by remember { mutableStateOf("@Darul Hikam 01") }
+        var achievement by remember {
+            mutableStateOf("Has successfully demonstrated mastery and exemplary character in Qur'anic recitation and memorization.")
+        }
 
         AlertDialog(
-            onDismissRequest = { showDialog = false },
-            title = { Text("Issue Official Certificate") },
+            onDismissRequest = { showStudio = false },
+            containerColor = PureWhite,
+            title = {
+                Text(
+                    "Create Certificate Studio",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = EmeraldDeep,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            },
             text = {
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("Select Student", style = MaterialTheme.typography.labelLarge, color = EmeraldDeep)
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(students) { s -> FilterChip(selected = pickedStudent.id == s.id, onClick = { pickedStudent = s }, label = { Text("${s.studentCode} ${s.fullName}") }) }
+                        items(students, key = { it.id }) { s ->
+                            FilterChip(
+                                selected = pickedStudent.id == s.id,
+                                onClick = { pickedStudent = s },
+                                label = { Text("${s.studentCode} ${s.fullName}") }
+                            )
+                        }
                     }
-                    OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Certificate Title") })
-                    OutlinedTextField(value = achievement, onValueChange = { achievement = it }, label = { Text("Achievement Description") })
+                    // Multi-column form fields
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = title,
+                            onValueChange = { title = it },
+                            label = { Text("Title") },
+                            modifier = Modifier.weight(1f),
+                            singleLine = true
+                        )
+                        OutlinedTextField(
+                            value = grade,
+                            onValueChange = { grade = it },
+                            label = { Text("Grade") },
+                            modifier = Modifier.weight(1f),
+                            singleLine = true
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = courseName,
+                            onValueChange = { courseName = it },
+                            label = { Text("Program / Course") },
+                            modifier = Modifier.weight(1f),
+                            singleLine = true
+                        )
+                        OutlinedTextField(
+                            value = hijriDate,
+                            onValueChange = { hijriDate = it },
+                            label = { Text("Hijri Date") },
+                            modifier = Modifier.weight(1f),
+                            singleLine = true
+                        )
+                    }
+                    OutlinedTextField(
+                        value = achievement,
+                        onValueChange = { achievement = it },
+                        label = { Text("Achievement Citation") },
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 2
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = signedByLeft,
+                            onValueChange = { signedByLeft = it },
+                            label = { Text("Director Signature") },
+                            modifier = Modifier.weight(1f),
+                            singleLine = true
+                        )
+                        OutlinedTextField(
+                            value = signedByRight,
+                            onValueChange = { signedByRight = it },
+                            label = { Text("Owner Signature") },
+                            modifier = Modifier.weight(1f),
+                            singleLine = true
+                        )
+                    }
+
+                    // Live Ornamental Certificate Preview
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(CreamBackground, RoundedCornerShape(14.dp))
+                            .border(3.dp, GoldAccent, RoundedCornerShape(14.dp))
+                            .padding(12.dp)
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.img_certificate_seal),
+                            contentDescription = null,
+                            modifier = Modifier
+                                .size(110.dp)
+                                .align(Alignment.Center)
+                                .alpha(0.09f)
+                        )
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                config.schoolName.ifBlank { "DARUL HIKAM 01" },
+                                style = MaterialTheme.typography.labelLarge,
+                                color = EmeraldDeep,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            Text(
+                                title,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = GoldDark,
+                                fontFamily = FontFamily.Serif,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.Center
+                            )
+                            Text(
+                                pickedStudent.fullName,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = EmeraldDeep,
+                                fontWeight = FontWeight.ExtraBold,
+                                textAlign = TextAlign.Center
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceEvenly
+                            ) {
+                                Text("ID: ${pickedStudent.studentCode}", style = MaterialTheme.typography.labelSmall, color = InkMuted)
+                                Text(grade, style = MaterialTheme.typography.labelSmall, color = GoldDark, fontWeight = FontWeight.Bold)
+                            }
+                            Text(
+                                achievement,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontStyle = FontStyle.Italic,
+                                textAlign = TextAlign.Center,
+                                color = InkPrimary
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(signedByLeft, style = MaterialTheme.typography.labelSmall, color = EmeraldDeep, fontWeight = FontWeight.Bold)
+                                Text(signedByRight, style = MaterialTheme.typography.labelSmall, color = GoldDark, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
                 }
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        viewModel.issueCertificate(pickedStudent, title, achievement)
-                        showDialog = false
+                        viewModel.issueCertificate(
+                            student = pickedStudent,
+                            title = title,
+                            achievement = achievement,
+                            courseName = courseName,
+                            grade = grade,
+                            hijriDate = hijriDate,
+                            signedByLeft = signedByLeft,
+                            signedByRight = signedByRight
+                        )
+                        showStudio = false
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldDeep)
-                ) { Text("Issue Certificate") }
+                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldDeep, contentColor = PureWhite),
+                    modifier = Modifier.testTag("confirm_issue_certificate_btn")
+                ) {
+                    Text("Save & Issue")
+                }
             },
-            dismissButton = { TextButton(onClick = { showDialog = false }) { Text("Cancel") } }
+            dismissButton = {
+                TextButton(onClick = { showStudio = false }) { Text("Cancel") }
+            }
         )
     }
+}
+
+private fun escapeHtml(raw: String): String = raw
+    .replace("&", "&amp;")
+    .replace("<", "&lt;")
+    .replace(">", "&gt;")
+    .replace("\"", "&quot;")
+
+private fun printStyledCertificate(
+    context: android.content.Context,
+    schoolName: String,
+    organizationName: String,
+    certificateNumber: String,
+    title: String,
+    studentName: String,
+    studentCode: String,
+    courseName: String,
+    grade: String,
+    branchName: String,
+    completionDate: String,
+    hijriDate: String,
+    achievement: String,
+    signedByLeft: String,
+    signedByRight: String
+) {
+    val html = """
+        <!DOCTYPE html>
+        <html>
+        <head>
+          <meta charset="utf-8" />
+          <style>
+            body { margin:0; padding:24px; background:#faf7f0; font-family:Georgia, serif; color:#123d2b; }
+            .frame { position:relative; border:10px double #c9a44c; outline:3px solid #123d2b; outline-offset:-18px; padding:38px 42px; background:#fff; text-align:center; overflow:hidden; }
+            .watermark { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:110px; font-weight:bold; color:rgba(18,61,43,0.06); pointer-events:none; transform:rotate(-18deg); }
+            .header { position:relative; z-index:1; border-bottom:2px solid #c9a44c; padding-bottom:14px; margin-bottom:20px; }
+            .school { font-size:28px; letter-spacing:2px; font-weight:bold; margin:0; color:#123d2b; }
+            .org { font-size:13px; color:#8c6d23; margin:4px 0 0; }
+            .title { position:relative; z-index:1; font-size:24px; color:#8c6d23; margin:14px 0 6px; text-transform:uppercase; }
+            .recipient { position:relative; z-index:1; font-size:30px; font-weight:bold; color:#123d2b; margin:10px 0; border-bottom:1px solid #c9a44c; display:inline-block; padding:0 24px 6px; }
+            .cols { position:relative; z-index:1; display:table; width:100%; margin:20px 0; border-collapse:separate; border-spacing:10px; }
+            .col { display:table-cell; width:25%; background:#faf7f0; border:1px solid #d9c080; border-radius:8px; padding:10px; font-size:12px; }
+            .col strong { display:block; color:#123d2b; font-size:14px; margin-top:4px; }
+            .citation { position:relative; z-index:1; max-width:600px; margin:16px auto 26px; font-size:15px; line-height:1.6; font-style:italic; }
+            .sigs { position:relative; z-index:1; display:table; width:100%; margin-top:34px; }
+            .sig { display:table-cell; width:50%; padding:0 28px; text-align:center; }
+            .sig-line { border-top:1.5px solid #123d2b; padding-top:8px; font-weight:bold; font-size:14px; }
+            .sig-role { font-size:11px; color:#8c6d23; }
+          </style>
+        </head>
+        <body>
+          <div class="frame">
+            <div class="watermark">DH 01</div>
+            <div class="header">
+              <p class="school">${escapeHtml(schoolName)}</p>
+              <p class="org">${escapeHtml(organizationName)} • Official Certificate No: ${escapeHtml(certificateNumber)}</p>
+            </div>
+            <div class="title">${escapeHtml(title)}</div>
+            <p style="position:relative;z-index:1;margin:4px 0;">This is proudly presented to</p>
+            <div class="recipient">${escapeHtml(studentName)}</div>
+            <div class="cols">
+              <div class="col">Student ID<strong>${escapeHtml(studentCode)}</strong></div>
+              <div class="col">Program<strong>${escapeHtml(courseName)}</strong></div>
+              <div class="col">Honors / Grade<strong>${escapeHtml(grade)}</strong></div>
+              <div class="col">Date<strong>${escapeHtml(completionDate)}${if (hijriDate.isNotBlank()) " (${escapeHtml(hijriDate)})" else ""}</strong></div>
+            </div>
+            <div class="citation">${escapeHtml(achievement)}</div>
+            <div class="sigs">
+              <div class="sig">
+                <div class="sig-line">${escapeHtml(signedByLeft)}</div>
+                <div class="sig-role">Director • ${escapeHtml(branchName)}</div>
+              </div>
+              <div class="sig">
+                <div class="sig-line">${escapeHtml(signedByRight)}</div>
+                <div class="sig-role">Founder / Owner (SUPER_ADMIN)</div>
+              </div>
+            </div>
+          </div>
+        </body>
+        </html>
+    """.trimIndent()
+    PrintHelper.printHtmlDocument(context, certificateNumber, html)
 }

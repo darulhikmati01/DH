@@ -1,4 +1,4 @@
-const CACHE_NAME = "dh01-pwa-v35-0";
+const CACHE_NAME = "dh01-pwa-v37-0";
 // Only precache the minimal hard login wall at install time.
 // Authenticated modules (workspace-ui.js, mushaf-data.js, quiz-data.js) are NEVER prefetched pre-login.
 const APP_SHELL = [

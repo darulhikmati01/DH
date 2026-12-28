@@ -93,20 +93,14 @@ export function buildAuthenticatedWorkspaceDom(defaultApkUrl) {
   const frag = document.createDocumentFragment();
   const ws = n("div", "ws-layout", { id: "appWorkspace" });
 
-  // ---------- DESKTOP SIDEBAR / MOBILE PILL NAV ----------
-  const sidebar = n("aside", "ws-sidebar", { id: "wsSidebar", "aria-label": "Navigation" });
+  // ---------- PANE 1: SLIM LEFT ICON RAIL (Desktop) / BOTTOM BAR (Mobile) ----------
+  const rail = n("aside", "ws-rail", { id: "wsSidebar", "aria-label": "Navigation" });
 
-  const sideUser = n("div", "sidebar-user");
+  const sideUser = n("div", "rail-user", { id: "railUserBtn", title: "DH 01" });
   sideUser.append(
     n("img", "avatar-img hidden", { id: "sessionAvatarImg", alt: "" }),
     n("div", "avatar-circle", { id: "sessionAvatar" }, "DH")
   );
-  const sideText = n("div", "session-text");
-  sideText.append(
-    n("strong", "", { id: "sessionName" }),
-    n("small", "", { id: "sessionMeta" })
-  );
-  sideUser.append(sideText);
 
   const tabBar = n("nav", "tab-bar", { role: "tablist" });
   [
@@ -115,25 +109,61 @@ export function buildAuthenticatedWorkspaceDom(defaultApkUrl) {
     ["tabMushaf", "mushaf", "﷽", false],
     ["tabClasses", "classes", "▤", false],
     ["tabSchoolHub", "school", "▦", false],
+    ["tabCertificates", "certs", "❖", false],
     ["tabQuiz", "quiz", "✦", false],
     ["tabFees", "fees", "₦", false],
     ["tabSettings", "settings", "⚙", false]
   ].forEach(([id, tab, glyph, active]) => {
-    tabBar.append(navItem(id, tab, glyph, active));
+    const node = navItem(id, tab, glyph, active);
+    if (tab === "certs") node.classList.add("hidden");
+    tabBar.append(node);
   });
 
-  const sideTools = n("div", "sidebar-tools");
-  sideTools.append(
-    n("span", "live-pill", { id: "liveSyncPill" }),
-    btn("openBrowserBtn", "btn btn-outline btn-sm", ""),
-    btn("openAssistantBtn", "btn btn-gold btn-sm", ""),
-    btn("workspaceFullscreenBtn", "btn btn-outline btn-sm", "⛶", "button", { "aria-label": "Fullscreen" })
+  const railTools = n("div", "rail-tools");
+  railTools.append(
+    n("button", "rail-icon-btn", { id: "openBrowserBtn", type: "button", title: "Browser" }, "🌐"),
+    n("button", "rail-icon-btn gold", { id: "openAssistantBtn", type: "button", title: "DH Assistant" }, "✦"),
+    n("button", "rail-icon-btn", { id: "workspaceFullscreenBtn", type: "button", title: "Fullscreen", "aria-label": "Fullscreen" }, "⛶")
   );
 
-  sidebar.append(sideUser, tabBar, sideTools);
+  rail.append(sideUser, tabBar, railTools);
 
-  // ---------- MAIN WORKSPACE COLUMN ----------
+  // ---------- PANE 2: TELEGRAM / WHATSAPP WEB SECONDARY LIST / DRAWER ----------
+  const drawerBackdrop = n("div", "drawer-backdrop hidden", { id: "listDrawerBackdrop" });
+  const listPane = n("aside", "ws-list-pane", { id: "wsListPane", "aria-label": "Directory" });
+  const listHead = n("div", "list-pane-head");
+  const listTitleWrap = n("div", "list-pane-title-wrap");
+  listTitleWrap.append(
+    n("h2", "list-pane-title", { id: "listPaneTitle" }, ""),
+    btn("closeDrawerBtn", "icon-btn-flat mobile-only", "✕", "button", { "aria-label": "Close" })
+  );
+  const listMeta = n("div", "list-pane-meta");
+  listMeta.append(
+    n("strong", "", { id: "sessionName" }),
+    n("small", "muted", { id: "sessionMeta" })
+  );
+  listHead.append(listTitleWrap, listMeta, input("listPaneSearch", "field field-pill", { type: "search" }));
+  const listBody = n("div", "list-pane-body", { id: "listPaneBody" });
+  listPane.append(listHead, listBody);
+
+  // ---------- PANE 3: WIDE FACEBOOK / INSTAGRAM WEB MAIN WORKSPACE ----------
   const mainCol = n("div", "ws-main", { id: "wsMain" });
+
+  // Sticky frosted workspace top bar
+  const mainBar = n("div", "ws-main-bar", { id: "wsMainBar" });
+  const mainBarLeft = n("div", "main-bar-left");
+  mainBarLeft.append(
+    btn("toggleDrawerBtn", "icon-btn-flat drawer-toggle-btn", "☰", "button", { "aria-label": "Menu" }),
+    n("h1", "main-section-title", { id: "mainSectionTitle" }, "")
+  );
+  const mainBarRight = n("div", "main-bar-right");
+  mainBarRight.append(
+    n("span", "capture-status-pill hidden", { id: "capturePolicyBadge" }),
+    n("span", "live-pill", { id: "liveSyncPill" }),
+    btn("quickAssistantTopBtn", "btn btn-gold btn-sm", "DH AI")
+  );
+  mainBar.append(mainBarLeft, mainBarRight);
+  mainCol.append(mainBar);
 
   // Compact Install Banner (post-login ONLY!)
   const installBanner = n("section", "install-banner hidden", { id: "installBanner", role: "region" });
@@ -171,6 +201,22 @@ export function buildAuthenticatedWorkspaceDom(defaultApkUrl) {
   // 1. HOME PANEL
   // ==========================================================
   const pHome = sectionCard("panel-home");
+
+  // Instagram-style Story / Highlights Strip (Home quick launch)
+  const storiesStrip = n("div", "stories-strip", { id: "storiesStrip" });
+  [
+    ["community", "storyLiveLbl", "◈", "ring-emerald"],
+    ["mushaf", "storyMushafLbl", "﷽", "ring-gold"],
+    ["classes", "storyHifzLbl", "▤", "ring-emerald"],
+    ["quiz", "storyQuizLbl", "✦", "ring-gold"],
+    ["fees", "storyFeesLbl", "₦", "ring-emerald"]
+  ].forEach(([tab, lblId, glyph, ringCls]) => {
+    const item = n("button", "story-item", { type: "button", "data-open-tab": tab });
+    const ring = n("span", `story-ring ${ringCls}`, { "aria-hidden": "true" });
+    ring.append(n("span", "story-inner", {}, glyph));
+    item.append(ring, n("small", "story-lbl", { id: lblId }));
+    storiesStrip.append(item);
+  });
 
   const pinnedCard = divCard("remotePinnedCard", "card hero-reminder hidden");
   pinnedCard.append(n("h2", "", { id: "remotePinnedTitle" }), n("p", "", { id: "remotePinnedBody" }));
@@ -219,7 +265,7 @@ export function buildAuthenticatedWorkspaceDom(defaultApkUrl) {
   const homeFeedCard = n("div", "card");
   homeFeedCard.append(n("h2", "", { id: "homeUpdatesTitle" }), n("div", "feed-stack", { id: "homeFeedList" }));
 
-  pHome.append(pinnedCard, remCard, kpiGrid, quickCard, homeFeedCard);
+  pHome.append(storiesStrip, pinnedCard, remCard, kpiGrid, quickCard, homeFeedCard);
   mainCol.append(pHome);
 
   // ==========================================================
@@ -558,6 +604,117 @@ export function buildAuthenticatedWorkspaceDom(defaultApkUrl) {
   mainCol.append(pSchool);
 
   // ==========================================================
+  // 5b. CREATE CERTIFICATE STUDIO (SUPER_ADMIN & DIRECTOR ONLY)
+  // ==========================================================
+  const pCerts = sectionCard("panel-certs", "tab-panel hidden");
+  const certRestrict = divCard("certRestrictedNotice", "alert-box error hidden");
+  certRestrict.setAttribute("role", "alert");
+
+  const certStudioWrap = n("div", "cert-studio-grid", { id: "certStudioWrap" });
+
+  // Left Column: Certificate Form
+  const certFormCard = n("div", "card");
+  certFormCard.append(n("h2", "", { id: "certHeading" }), n("p", "muted", { id: "certOnlyNote" }));
+  const certForm = n("form", "stack-form", { id: "certStudioForm" });
+  const certRow1 = n("div", "form-grid-2");
+  certRow1.append(
+    fieldGroup("lblCertStudentName", input("certStudentNameInput", "field", { type: "text", maxlength: "120", required: "required" })),
+    fieldGroup("lblCertStudentCode", input("certStudentCodeInput", "field uppercase", { type: "text", maxlength: "40", required: "required" }))
+  );
+  const certRow2 = n("div", "form-grid-2");
+  certRow2.append(
+    fieldGroup("lblCertTitle", input("certTitleInput", "field", { type: "text", maxlength: "160", required: "required", value: "Certificate of Excellence" })),
+    fieldGroup("lblCertCourse", input("certCourseInput", "field", { type: "text", maxlength: "160", value: "Tahfiz & Islamic Studies" }))
+  );
+  const certRow3 = n("div", "form-grid-2");
+  certRow3.append(
+    fieldGroup("lblCertGrade", input("certGradeInput", "field", { type: "text", maxlength: "80", value: "Mumtaz (Excellent)" })),
+    fieldGroup("lblCertBranch", input("certBranchInput", "field", { type: "text", maxlength: "120", value: "Main Branch" }))
+  );
+  const certRow4 = n("div", "form-grid-2");
+  certRow4.append(
+    fieldGroup("lblCertDate", input("certDateInput", "field", { type: "date" })),
+    fieldGroup("lblCertHijri", input("certHijriInput", "field", { type: "text", maxlength: "60", placeholder: "1448 AH" }))
+  );
+  const certRow5 = n("div", "form-grid-2");
+  certRow5.append(
+    fieldGroup("lblCertSignLeft", input("certSignLeftInput", "field", { type: "text", maxlength: "120", value: "Director" })),
+    fieldGroup("lblCertSignRight", input("certSignRightInput", "field", { type: "text", maxlength: "120", value: "@Darul Hikam 01" }))
+  );
+  const certFormActs = n("div", "inline-actions");
+  certFormActs.append(
+    btn("certSaveBtn", "btn btn-gold", "", "submit"),
+    btn("certCancelEditBtn", "btn btn-outline hidden", "")
+  );
+  certForm.append(
+    certRow1,
+    certRow2,
+    certRow3,
+    certRow4,
+    fieldGroup("lblCertAchievement", n("textarea", "field textarea", { id: "certAchievementInput", maxlength: "1200", required: "required" })),
+    certRow5,
+    certFormActs
+  );
+  certFormCard.append(certForm);
+
+  // Right Column: Live Ornamental Preview (DH 01 Emerald / Gold / Cream / White + watermark)
+  const certPreviewCard = n("div", "card");
+  const certPrevHead = n("div", "section-head");
+  certPrevHead.append(
+    n("h2", "", { id: "certPreviewTitle" }),
+    btn("certPreviewPrintBtn", "btn btn-primary btn-sm", "")
+  );
+  const certFrame = n("div", "cert-frame", { id: "certLivePreview" });
+  certFrame.append(n("img", "cert-watermark", { src: "./icons/logo.png", alt: "", "aria-hidden": "true" }));
+  const certContent = n("div", "cert-content");
+  const certCrestRow = n("div", "cert-crest-row");
+  const certOrgBlock = n("div", "cert-org-block");
+  certOrgBlock.append(n("strong", "", {}, "DARUL HIKAM 01"), n("small", "", {}, "Knowledge Is Light • @Darul Hikam 01"));
+  certCrestRow.append(
+    n("img", "cert-crest-logo", { src: "./icons/logo.png", alt: "Darul Hikam 01" }),
+    certOrgBlock,
+    n("span", "cert-no-pill", { id: "certPrevNumber" }, "DH-CERT-001")
+  );
+  const certMetaCols = n("div", "cert-meta-cols");
+  [
+    ["certPrevCourseLbl", "certPrevCourse", "Tahfiz"],
+    ["certPrevGradeLbl", "certPrevGrade", "Mumtaz"],
+    ["certPrevBranchLbl", "certPrevBranch", "Main Branch"],
+    ["certPrevDateLbl", "certPrevDate", "2026-12-28"]
+  ].forEach(([lId, vId, fallback]) => {
+    const cell = n("div", "cert-meta-cell");
+    cell.append(n("small", "", { id: lId }), n("strong", "", { id: vId }, fallback));
+    certMetaCols.append(cell);
+  });
+  const certSigs = n("div", "cert-sigs");
+  const sigLeft = n("div", "cert-sig-block");
+  sigLeft.append(n("div", "cert-sig-line"), n("strong", "", { id: "certPrevSignLeft" }, "Director"), n("small", "", { id: "certPrevSignLeftRole" }));
+  const sigRight = n("div", "cert-sig-block");
+  sigRight.append(n("div", "cert-sig-line"), n("strong", "", { id: "certPrevSignRight" }, "@Darul Hikam 01"), n("small", "", { id: "certPrevSignRightRole" }));
+  certSigs.append(sigLeft, n("div", "cert-seal-badge", {}, "DH 01"), sigRight);
+
+  certContent.append(
+    certCrestRow,
+    n("h3", "cert-heading", { id: "certPrevTitle" }, "Certificate of Excellence"),
+    n("div", "cert-recipient-name", { id: "certPrevStudent" }, "Student Name"),
+    n("small", "muted", { id: "certPrevCode" }, "DH-ST-001"),
+    n("p", "cert-body-copy", { id: "certPrevBody" }, "For exemplary dedication, character, and mastery in Quranic and Islamic Studies."),
+    certMetaCols,
+    n("small", "muted", { id: "certPrevHijri" }, ""),
+    certSigs
+  );
+  certFrame.append(certContent);
+  certPreviewCard.append(certPrevHead, certFrame);
+
+  certStudioWrap.append(certFormCard, certPreviewCard);
+
+  const certListCard = n("div", "card");
+  certListCard.append(n("h2", "", { id: "certListHeading" }), n("div", "feed-stack", { id: "certificatesList" }));
+
+  pCerts.append(certRestrict, certStudioWrap, certListCard);
+  mainCol.append(pCerts);
+
+  // ==========================================================
   // 6. QUIZ PANEL
   // ==========================================================
   const pQuiz = sectionCard("panel-quiz", "tab-panel hidden");
@@ -798,8 +955,16 @@ export function buildAuthenticatedWorkspaceDom(defaultApkUrl) {
     btn("saveRemoteConfigBtn", "btn btn-gold", "", "submit"),
     btn("clearRemoteAnnBtn", "btn btn-outline", "")
   );
+  const spWrap = n("div", "sub-card");
+  spWrap.append(
+    n("h4", "", { id: "spHeading" }),
+    toggleRow("spEnforceWebLbl", "spEnforceWeb", true),
+    toggleRow("spEnforceApkLbl", "spEnforceApk", true),
+    toggleRow("spAllowDirectorLbl", "spAllowDirector", true)
+  );
   oRemoteForm.append(
     oFlagsGrid,
+    spWrap,
     fieldGroup("lblRfReminder", input("rfReminderInput", "field", { type: "text", maxlength: "300" })),
     fieldGroup("lblRfAnn", input("rfAnnouncementInput", "field", { type: "text", maxlength: "400" })),
     oRemoteActs
@@ -858,7 +1023,7 @@ export function buildAuthenticatedWorkspaceDom(defaultApkUrl) {
   pSet.append(profCard, togCard, savedCard, ownerCard);
   mainCol.append(pSet);
 
-  ws.append(sidebar, mainCol);
+  ws.append(rail, drawerBackdrop, listPane, mainCol);
   frag.append(ws);
 
   // ---------- MODALS ----------
@@ -913,6 +1078,26 @@ export function buildAuthenticatedWorkspaceDom(defaultApkUrl) {
   iosCard.append(n("h2", "", { id: "iosTitle" }), ol, btn("closeIosBtn", "btn btn-primary", ""));
   iosModal.append(iosCard);
   frag.append(iosModal);
+
+  const stActModal = n("div", "modal-backdrop hidden", { id: "studentActionModal", role: "dialog", "aria-modal": "true" });
+  const stActCard = n("div", "modal-card");
+  const stActHead = n("div", "section-head");
+  stActHead.append(n("h2", "", { id: "stActionTitle" }), btn("closeStActionBtn", "icon-btn-dark", "✕"));
+  const stActForm = n("form", "stack-form", { id: "stActionForm" });
+  const stActBtns = n("div", "inline-actions");
+  stActBtns.append(
+    btn("stActionConfirmBtn", "btn btn-gold", "", "submit"),
+    btn("stActionCancelBtn", "btn btn-outline", "")
+  );
+  stActForm.append(
+    n("p", "muted", { id: "stActionTarget" }),
+    input("stActionValueInput", "field", { type: "text", maxlength: "120" }),
+    input("stActionReasonInput", "field", { type: "text", maxlength: "300" }),
+    stActBtns
+  );
+  stActCard.append(stActHead, stActForm);
+  stActModal.append(stActCard);
+  frag.append(stActModal);
 
   return frag;
 }

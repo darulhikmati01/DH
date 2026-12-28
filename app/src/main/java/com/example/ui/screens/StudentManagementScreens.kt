@@ -135,8 +135,18 @@ fun StudentRecordsScreen(
     var searchQuery by remember { mutableStateOf("") }
     var selectedLevelFilter by remember { mutableStateOf("ALL") }
     var selectedStatusFilter by remember { mutableStateOf("ALL") }
+    val branches by viewModel.branches.collectAsStateWithLifecycle()
+    val canManageAnyStudent = activeUser?.let {
+        it.isSingleOwnerAccount() ||
+            it.role == UserRole.SUPER_ADMIN.name ||
+            it.role == UserRole.DIRECTOR.name
+    } == true
+    var actionStudent by remember { mutableStateOf<StudentEntity?>(null) }
+    var actionType by remember { mutableStateOf("") } // "PROMOTE" | "TRANSFER" | "REMOVE"
+
     val staffCanViewRecords = role in setOf(
         UserRole.SUPER_ADMIN,
+        UserRole.DIRECTOR,
         UserRole.ADMIN,
         UserRole.ACADEMIC_MANAGER,
         UserRole.ACCOUNTANT,
@@ -265,27 +275,138 @@ fun StudentRecordsScreen(
                         colors = CardDefaults.cardColors(containerColor = PureWhite),
                         border = BorderStroke(1.dp, BorderWarm)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            PersonPhotoAvatar(s.photoUri, s.fullName)
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(s.fullName, style = MaterialTheme.typography.titleMedium)
-                                Text("${s.studentCode} • ${s.learningLevelName}", style = MaterialTheme.typography.labelLarge, color = EmeraldMedium)
-                                Text("${s.className} • ${s.branchName}", style = MaterialTheme.typography.bodyMedium, color = InkMuted)
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                PersonPhotoAvatar(s.photoUri, s.fullName)
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(s.fullName, style = MaterialTheme.typography.titleMedium)
+                                    Text("${s.studentCode} • ${s.learningLevelName}", style = MaterialTheme.typography.labelLarge, color = EmeraldMedium)
+                                    Text("${s.className} • ${s.branchName}", style = MaterialTheme.typography.bodyMedium, color = InkMuted)
+                                }
+                                StatusPill(
+                                    text = enumValues<StudentStatus>().firstOrNull { it.name == s.status }?.label ?: s.status,
+                                    backgroundColor = if (s.status == StudentStatus.ACTIVE.name) EmeraldSoft else GoldLight,
+                                    contentColor = if (s.status == StudentStatus.ACTIVE.name) EmeraldDeep else GoldDark
+                                )
                             }
-                            StatusPill(
-                                text = enumValues<StudentStatus>().firstOrNull { it.name == s.status }?.label ?: s.status,
-                                backgroundColor = if (s.status == StudentStatus.ACTIVE.name) EmeraldSoft else GoldLight,
-                                contentColor = if (s.status == StudentStatus.ACTIVE.name) EmeraldDeep else GoldDark
-                            )
+                            if (canManageAnyStudent) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    OutlinedButton(
+                                        onClick = { actionStudent = s; actionType = "PROMOTE" },
+                                        modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("promote_student_btn_${s.studentCode}"),
+                                        contentPadding = PaddingValues(horizontal = 6.dp)
+                                    ) {
+                                        Text("Promote", style = MaterialTheme.typography.labelMedium, color = EmeraldDeep)
+                                    }
+                                    OutlinedButton(
+                                        onClick = { actionStudent = s; actionType = "TRANSFER" },
+                                        modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("transfer_student_btn_${s.studentCode}"),
+                                        contentPadding = PaddingValues(horizontal = 6.dp)
+                                    ) {
+                                        Text("Transfer", style = MaterialTheme.typography.labelMedium, color = GoldDark)
+                                    }
+                                    OutlinedButton(
+                                        onClick = { actionStudent = s; actionType = "REMOVE" },
+                                        border = BorderStroke(1.dp, DangerRed),
+                                        modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("remove_student_btn_${s.studentCode}"),
+                                        contentPadding = PaddingValues(horizontal = 6.dp)
+                                    ) {
+                                        Text("Remove", style = MaterialTheme.typography.labelMedium, color = DangerRed)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
         }
+    }
+
+    val target = actionStudent
+    if (target != null && actionType == "REMOVE") {
+        AlertDialog(
+            onDismissRequest = { actionStudent = null; actionType = "" },
+            title = { Text("Remove Student") },
+            text = { Text("Remove ${target.fullName} (${target.studentCode}) permanently? This cross-creator action is recorded in the audit log.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.ownerDeleteStudent(target)
+                        actionStudent = null
+                        actionType = ""
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = DangerRed, contentColor = PureWhite)
+                ) { Text("Remove") }
+            },
+            dismissButton = {
+                TextButton(onClick = { actionStudent = null; actionType = "" }) { Text("Cancel") }
+            }
+        )
+    } else if (target != null && actionType == "PROMOTE") {
+        var pickedLvl by remember(target.id) { mutableStateOf(levels.firstOrNull()) }
+        var notes by remember(target.id) { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { actionStudent = null; actionType = "" },
+            title = { Text("Promote ${target.studentCode}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(levels, key = { it.id }) { l ->
+                            FilterChip(selected = pickedLvl?.id == l.id, onClick = { pickedLvl = l }, label = { Text(l.name) })
+                        }
+                    }
+                    OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("Reason / Notes") }, modifier = Modifier.fillMaxWidth())
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val l = pickedLvl
+                        if (l != null) viewModel.promoteStudent(target, l, notes)
+                        actionStudent = null
+                        actionType = ""
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldDeep)
+                ) { Text("Confirm Promote") }
+            },
+            dismissButton = {
+                TextButton(onClick = { actionStudent = null; actionType = "" }) { Text("Cancel") }
+            }
+        )
+    } else if (target != null && actionType == "TRANSFER") {
+        var pickedBranch by remember(target.id) { mutableStateOf(branches.firstOrNull()) }
+        var notes by remember(target.id) { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { actionStudent = null; actionType = "" },
+            title = { Text("Transfer ${target.studentCode}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(branches, key = { it.id }) { b ->
+                            FilterChip(selected = pickedBranch?.id == b.id, onClick = { pickedBranch = b }, label = { Text(b.name) })
+                        }
+                    }
+                    OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("Reason / Notes") }, modifier = Modifier.fillMaxWidth())
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val b = pickedBranch
+                        if (b != null) viewModel.transferStudent(target, b, notes)
+                        actionStudent = null
+                        actionType = ""
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = GoldDark)
+                ) { Text("Confirm Transfer") }
+            },
+            dismissButton = {
+                TextButton(onClick = { actionStudent = null; actionType = "" }) { Text("Cancel") }
+            }
+        )
     }
 }
 
@@ -711,9 +832,14 @@ fun StudentPromotionScreen(
         topBar = { DarulTopBar(title = "Student Promotion", subtitle = "Level Transfer Preserving DH-ID", onBack = onBack) },
         containerColor = CreamBackground
     ) { padding ->
-        if (activeUser?.hasPermission(DelegatedPermission.MANAGE_STUDENTS) != true) {
+        val isPrivileged = activeUser?.let {
+            it.isSingleOwnerAccount() ||
+                it.role == UserRole.SUPER_ADMIN.name ||
+                it.role == UserRole.DIRECTOR.name
+        } == true
+        if (!isPrivileged && activeUser?.hasPermission(DelegatedPermission.MANAGE_STUDENTS) != true) {
             Box(Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
-                EmptyStatePanel(Icons.Default.Lock, "Owner Permission Required", "Only the Owner or a delegated staff member can promote students between Qur'an learning levels.")
+                EmptyStatePanel(Icons.Default.Lock, "Owner or Director Required", "Only SUPER_ADMIN and DIRECTOR can promote students across creators.")
             }
             return@Scaffold
         }
@@ -806,9 +932,14 @@ fun StudentTransferScreen(
         topBar = { DarulTopBar(title = "Branch Transfer", subtitle = "Preserves Permanent DH-000001 ID", onBack = onBack) },
         containerColor = CreamBackground
     ) { padding ->
-        if (activeUser?.hasPermission(DelegatedPermission.MANAGE_STUDENTS) != true) {
+        val isPrivileged = activeUser?.let {
+            it.isSingleOwnerAccount() ||
+                it.role == UserRole.SUPER_ADMIN.name ||
+                it.role == UserRole.DIRECTOR.name
+        } == true
+        if (!isPrivileged && activeUser?.hasPermission(DelegatedPermission.MANAGE_STUDENTS) != true) {
             Box(Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
-                EmptyStatePanel(Icons.Default.Lock, "Owner Permission Required", "Only the Owner or a delegated staff member can transfer students across branches.")
+                EmptyStatePanel(Icons.Default.Lock, "Owner or Director Required", "Only SUPER_ADMIN and DIRECTOR can transfer students across creators.")
             }
             return@Scaffold
         }

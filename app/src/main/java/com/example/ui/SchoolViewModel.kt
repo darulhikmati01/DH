@@ -288,10 +288,14 @@ class SchoolViewModel(
     private var transferListenerRegistration: com.google.firebase.firestore.ListenerRegistration? = null
     private var appReleaseListenerRegistration: com.google.firebase.firestore.ListenerRegistration? = null
     private var revokedRegistryListenerRegistration: com.google.firebase.firestore.ListenerRegistration? = null
+    private var remoteScreenshotPolicyListenerRegistration: com.google.firebase.firestore.ListenerRegistration? = null
     private var deviceChangeRequestsListenerRegistration: com.google.firebase.firestore.ListenerRegistration? = null
     private var portalAccountListenerRegistration: com.google.firebase.firestore.ListenerRegistration? = null
     private var communityPostsListenerRegistration: com.google.firebase.firestore.ListenerRegistration? = null
     private var myFollowsListenerRegistration: com.google.firebase.firestore.ListenerRegistration? = null
+
+    private val _remoteScreenshotPolicy = MutableStateFlow(com.example.data.remote.RemoteScreenshotPolicy())
+    val remoteScreenshotPolicy: StateFlow<com.example.data.remote.RemoteScreenshotPolicy> = _remoteScreenshotPolicy.asStateFlow()
 
     private val _syncStatusBanner = MutableStateFlow<String?>(null)
     val syncStatusBanner: StateFlow<String?> = _syncStatusBanner.asStateFlow()
@@ -666,6 +670,7 @@ class SchoolViewModel(
         observeOwnerDeviceTransferSignal()
         observeAppReleaseUpdates()
         observeRevokedRegistryUpdates()
+        observeRemoteScreenshotPolicyUpdates()
         observeDeviceChangeRequestsUpdates()
         observeActivePortalAccountRevocation()
         observeActiveCloudProfileRevocation()
@@ -721,6 +726,8 @@ class SchoolViewModel(
         appReleaseListenerRegistration = null
         revokedRegistryListenerRegistration?.remove()
         revokedRegistryListenerRegistration = null
+        remoteScreenshotPolicyListenerRegistration?.remove()
+        remoteScreenshotPolicyListenerRegistration = null
         deviceChangeRequestsListenerRegistration?.remove()
         deviceChangeRequestsListenerRegistration = null
         portalAccountListenerRegistration?.remove()
@@ -892,6 +899,16 @@ class SchoolViewModel(
                 repository.forceClearSessionForRemoval(result.message)
                 runCatching { cloudRepository.setCloudPortalSessionActive(active = false, lastRoute = "home") }
                 emitMessage(result.message)
+            }
+        }
+    }
+
+    private fun observeRemoteScreenshotPolicyUpdates() {
+        viewModelScope.launch {
+            _startupInitialized.first { it }
+            remoteScreenshotPolicyListenerRegistration?.remove()
+            remoteScreenshotPolicyListenerRegistration = cloudRepository.observeRemoteScreenshotPolicy { policy ->
+                _remoteScreenshotPolicy.value = policy
             }
         }
     }
@@ -3055,28 +3072,51 @@ class SchoolViewModel(
         }
     }
 
+    private fun isOwnerOrDirector(actor: UserAccountEntity?): Boolean {
+        if (actor == null) return false
+        return actor.isSingleOwnerAccount() ||
+            actor.role == UserRole.SUPER_ADMIN.name ||
+            actor.role == UserRole.DIRECTOR.name
+    }
+
     fun promoteStudent(student: StudentEntity, targetLevel: QuranLevelEntity, notes: String) {
-        val actor = requirePermission(DelegatedPermission.MANAGE_STUDENTS) ?: return
+        val actor = activeUser.value ?: return
+        if (!isOwnerOrDirector(actor) && requirePermission(DelegatedPermission.MANAGE_STUDENTS) == null) return
         viewModelScope.launch {
+            val prevLevel = student.learningLevelName
+            val updated = student.copy(learningLevelId = targetLevel.id, learningLevelName = targetLevel.name)
             repository.promoteStudent(student, targetLevel, notes, actor)
-            cloudRepository.upsertCloudStudent(
-                student.copy(learningLevelId = targetLevel.id, learningLevelName = targetLevel.name)
+            cloudRepository.updateCloudStudentEverywhere(updated)
+            cloudRepository.writeAuditLog(
+                actorRole = actor.role,
+                action = "PROMOTE_STUDENT",
+                studentId = student.studentCode,
+                details = "$prevLevel -> ${targetLevel.name} • ${notes.ifBlank { "Promoted" }}"
             )
+            flushLiveWorkspaceNow()
             emitMessage("${student.studentCode} promoted to ${targetLevel.name}")
         }
     }
 
     fun transferStudent(student: StudentEntity, targetBranch: BranchEntity, notes: String) {
-        val actor = requirePermission(DelegatedPermission.MANAGE_STUDENTS) ?: return
+        val actor = activeUser.value ?: return
+        if (!isOwnerOrDirector(actor) && requirePermission(DelegatedPermission.MANAGE_STUDENTS) == null) return
         viewModelScope.launch {
-            repository.transferStudentBranch(student, targetBranch, notes, actor)
-            cloudRepository.upsertCloudStudent(
-                student.copy(
-                    branchId = targetBranch.id,
-                    branchName = targetBranch.name,
-                    status = StudentStatus.TRANSFERRED.name
-                )
+            val prevBranch = student.branchName
+            val updated = student.copy(
+                branchId = targetBranch.id,
+                branchName = targetBranch.name,
+                status = StudentStatus.TRANSFERRED.name
             )
+            repository.transferStudentBranch(student, targetBranch, notes, actor)
+            cloudRepository.updateCloudStudentEverywhere(updated)
+            cloudRepository.writeAuditLog(
+                actorRole = actor.role,
+                action = "TRANSFER_STUDENT",
+                studentId = student.studentCode,
+                details = "$prevBranch -> ${targetBranch.name} • ${notes.ifBlank { "Transferred" }}"
+            )
+            flushLiveWorkspaceNow()
             emitMessage("${student.studentCode} transferred to ${targetBranch.name}")
         }
     }
@@ -3461,10 +3501,45 @@ class SchoolViewModel(
         }
     }
 
-    fun issueCertificate(student: StudentEntity, title: String, achievement: String) {
-        val actor = requirePermission(DelegatedPermission.MANAGE_EXAMS) ?: return
+    fun issueCertificate(
+        student: StudentEntity,
+        title: String,
+        achievement: String,
+        courseName: String = "",
+        grade: String = "Distinction (Mumtaz)",
+        hijriDate: String = "",
+        signedByLeft: String = "Director",
+        signedByRight: String = "@Darul Hikam 01"
+    ) {
+        val actor = activeUser.value ?: return
+        if (!isOwnerOrDirector(actor)) {
+            emitMessage("Only Owner (SUPER_ADMIN) and Director (DIRECTOR) can create official certificates.")
+            return
+        }
         viewModelScope.launch {
             val cert = repository.issueCertificate(student, title, achievement, actor)
+            cloudRepository.upsertCloudCertificate(
+                certificateNumber = cert.certificateNumber,
+                studentName = cert.studentName,
+                studentCode = cert.studentCode,
+                title = cert.title,
+                achievement = cert.achievement,
+                courseName = courseName,
+                grade = grade,
+                branchName = student.branchName,
+                completionDate = cert.completionDate,
+                hijriDate = hijriDate,
+                signedByLeft = signedByLeft,
+                signedByRight = signedByRight,
+                issuerRole = actor.role
+            )
+            cloudRepository.writeAuditLog(
+                actorRole = actor.role,
+                action = "CREATE_CERTIFICATE",
+                studentId = student.studentCode,
+                details = "${cert.certificateNumber}: ${cert.title}"
+            )
+            flushLiveWorkspaceNow()
             emitMessage("Certificate ${cert.certificateNumber} issued.")
         }
     }
@@ -4518,12 +4593,22 @@ class SchoolViewModel(
 
     fun ownerDeleteStudent(student: StudentEntity) {
         val actor = activeUser.value ?: return
+        if (!isOwnerOrDirector(actor)) {
+            emitMessage("Only Owner (SUPER_ADMIN) and Director (DIRECTOR) can remove students.")
+            return
+        }
         viewModelScope.launch {
             repository.deleteStudentByOwner(student, actor)
                 .onSuccess {
-                    cloudRepository.deleteCloudStudentByCode(student.studentCode)
+                    cloudRepository.deleteCloudStudentEverywhere(student.studentCode)
+                    cloudRepository.writeAuditLog(
+                        actorRole = actor.role,
+                        action = "DELETE_STUDENT",
+                        studentId = student.studentCode,
+                        details = "Cross-creator removal of ${student.fullName} (${student.studentCode})"
+                    )
                     flushLiveWorkspaceNow()
-                    emitMessage("Deleted student ${student.fullName} (${student.studentCode})")
+                    emitMessage("Removed student ${student.fullName} (${student.studentCode})")
                 }
                 .onFailure { emitMessage(it.message ?: "Delete failed.") }
         }

@@ -385,6 +385,169 @@ class CloudSyncRepository(
         }
     }
 
+    /**
+     * Cross-creator student update/transfer/promotion for SUPER_ADMIN and DIRECTOR.
+     * Finds matching student document(s) across all `/users/{creatorUid}/students` subcollections.
+     */
+    suspend fun updateCloudStudentEverywhere(student: StudentEntity): Result<Int> {
+        return try {
+            requireUserId()
+            val docId = sanitizeDocId(student.studentCode, "STU")
+            val snap = db.collectionGroup("students")
+                .whereEqualTo("studentCode", student.studentCode)
+                .get()
+                .await()
+            var updated = 0
+            for (d in snap.documents) {
+                val ownerUid = d.getString("userId").orEmpty()
+                if (ownerUid.isBlank()) continue
+                val model = CloudStudentRecord(
+                    userId = ownerUid,
+                    studentCode = student.studentCode,
+                    fullName = student.fullName,
+                    gender = student.gender,
+                    parentName = student.parentName,
+                    parentPhone = student.parentPhone,
+                    learningLevelName = student.learningLevelName,
+                    className = student.className,
+                    branchName = student.branchName,
+                    admissionDate = student.admissionDate,
+                    status = student.status,
+                    arrearsBalanceNgn = student.arrearsBalanceNgn.toLong()
+                )
+                d.reference.update(model.toUpdateMap()).await()
+                updated++
+            }
+            if (updated == 0) {
+                // Ensure record exists under caller's path if previously local-only
+                upsertCloudStudent(student)
+            }
+            Result.success(updated)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, "collectionGroup/students")
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Cross-creator student removal for SUPER_ADMIN and DIRECTOR regardless of who registered the student.
+     */
+    suspend fun deleteCloudStudentEverywhere(studentCode: String): Result<Int> {
+        return try {
+            requireUserId()
+            var deleted = 0
+            val snap = db.collectionGroup("students")
+                .whereEqualTo("studentCode", studentCode)
+                .get()
+                .await()
+            for (d in snap.documents) {
+                d.reference.delete().await()
+                deleted++
+            }
+            if (deleted == 0) {
+                deleteCloudStudentByCode(studentCode)
+            }
+            Result.success(deleted)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, "collectionGroup/students")
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Writes an immutable append-only audit log entry to `/audit_logs`.
+     */
+    suspend fun writeAuditLog(
+        actorRole: String,
+        action: String,
+        studentId: String,
+        details: String,
+        targetOwnerUid: String = ""
+    ): Result<Unit> {
+        val uid = auth.currentUser?.uid
+            ?: return Result.failure(IllegalStateException("Not authenticated."))
+        val docId = sanitizeDocId("AUD_${System.currentTimeMillis()}_${studentId}", "AUD")
+        val ref = db.collection("audit_logs").document(docId)
+        return try {
+            val payload = hashMapOf<String, Any>(
+                "actorUid" to uid,
+                "actorRole" to actorRole.trim().uppercase(Locale.US).take(40),
+                "action" to action.trim().take(120),
+                "studentId" to studentId.trim().take(120),
+                "targetOwnerUid" to targetOwnerUid.trim().take(128),
+                "details" to details.trim().take(600),
+                "createdAt" to FieldValue.serverTimestamp()
+            )
+            ref.set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, ref.path)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Creates or updates an official certificate document in `/certificates` (SUPER_ADMIN & DIRECTOR only).
+     */
+    suspend fun upsertCloudCertificate(
+        certificateNumber: String,
+        studentName: String,
+        studentCode: String,
+        title: String,
+        achievement: String,
+        courseName: String,
+        grade: String,
+        branchName: String,
+        completionDate: String,
+        hijriDate: String,
+        signedByLeft: String,
+        signedByRight: String,
+        issuerRole: String
+    ): Result<Unit> {
+        val uid = auth.currentUser?.uid
+            ?: return Result.failure(IllegalStateException("Not authenticated."))
+        val docId = sanitizeDocId(certificateNumber, "CERT")
+        val ref = db.collection("certificates").document(docId)
+        return try {
+            val data = hashMapOf<String, Any>(
+                "certificateNumber" to certificateNumber.trim().take(60),
+                "studentName" to studentName.trim().take(120),
+                "studentCode" to studentCode.trim().take(40),
+                "title" to title.trim().take(160),
+                "achievement" to achievement.trim().take(1200),
+                "courseName" to courseName.trim().take(160),
+                "grade" to grade.trim().take(80),
+                "branchName" to branchName.trim().take(120),
+                "completionDate" to completionDate.trim().take(40),
+                "hijriDate" to hijriDate.trim().take(60),
+                "signedByLeft" to signedByLeft.trim().take(120),
+                "signedByRight" to signedByRight.trim().take(120),
+                "issuerUid" to uid,
+                "issuerRole" to issuerRole.trim().uppercase(Locale.US),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            val snap = ref.get().await()
+            if (snap.exists()) {
+                ref.update(data).await()
+            } else {
+                data["createdAt"] = FieldValue.serverTimestamp()
+                ref.set(data).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, ref.path)
+            Result.failure(e)
+        }
+    }
+
     suspend fun deleteAllCloudStudents(): Result<Int> {
         val uid = auth.currentUser?.uid
             ?: return Result.failure(IllegalStateException("User must be signed in with Google."))
@@ -1010,6 +1173,19 @@ class CloudSyncRepository(
         }
     }
 
+    fun observeRemoteScreenshotPolicy(onChanged: (RemoteScreenshotPolicy) -> Unit): com.google.firebase.firestore.ListenerRegistration? {
+        auth.currentUser?.uid ?: return null
+        val docRef = db.collection("school_config").document(PWA_REMOTE_CONFIG_DOC_ID)
+        return docRef.addSnapshotListener { snap, error ->
+            if (error != null) {
+                onChanged(RemoteScreenshotPolicy())
+                return@addSnapshotListener
+            }
+            val payloadJson = snap?.takeIf { it.exists() }?.getString("payloadJson")
+            onChanged(RemoteScreenshotPolicy.fromRemoteConfigJson(payloadJson))
+        }
+    }
+
     private fun normalizePortalAccountId(rawSchoolId: String): String =
         rawSchoolId.trim().replace(Regex("\\s+"), "").uppercase(Locale.US)
 
@@ -1413,6 +1589,7 @@ class CloudSyncRepository(
         const val LIVE_TRANSFER_DOC_ID = "owner_device_transfer"
         const val APP_RELEASE_DOC_ID = "app_release"
         const val REVOKED_REGISTRY_DOC_ID = "revoked_registry"
+        const val PWA_REMOTE_CONFIG_DOC_ID = "pwa_remote_config"
         const val PORTAL_ACCOUNTS_COLLECTION = "portal_accounts"
         const val DEVICE_CHANGE_REQUESTS_COLLECTION = "device_change_requests"
         private val PORTAL_ACCOUNT_ID_REGEX = Regex("^[A-Z0-9_\\-]{3,40}$")
@@ -1435,4 +1612,52 @@ data class AppReleaseNotice(
 
     fun isUpdateAvailableFor(installedVersionCode: Int): Boolean =
         latestVersionCode > installedVersionCode || isUpdateRequiredFor(installedVersionCode)
+}
+
+/**
+ * Shared role-based screenshot policy synced from `/school_config/pwa_remote_config`.
+ * Default/fallback strictly allows ONLY `SUPER_ADMIN` (Owner) and `DIRECTOR`.
+ */
+data class RemoteScreenshotPolicy(
+    val allowRoles: Set<String> = DEFAULT_ALLOW_ROLES,
+    val enforceOnWeb: Boolean = true,
+    val enforceOnApk: Boolean = true
+) {
+    fun isAllowedForRole(role: String?, isSingleOwner: Boolean): Boolean {
+        if (isSingleOwner) return allowRoles.contains("SUPER_ADMIN") || DEFAULT_ALLOW_ROLES.contains("SUPER_ADMIN")
+        if (!enforceOnApk) return true
+        val normalized = role?.trim()?.uppercase(Locale.US).orEmpty()
+        if (normalized.isBlank()) return false
+        return normalized in allowRoles
+    }
+
+    companion object {
+        val DEFAULT_ALLOW_ROLES: Set<String> = setOf("SUPER_ADMIN", "DIRECTOR")
+        private val PRIVILEGED_CAPABLE_ROLES: Set<String> = setOf("SUPER_ADMIN", "DIRECTOR")
+
+        fun fromRemoteConfigJson(payloadJson: String?): RemoteScreenshotPolicy {
+            if (payloadJson.isNullOrBlank()) return RemoteScreenshotPolicy()
+            return runCatching {
+                val root = org.json.JSONObject(payloadJson)
+                val policyObj = root.optJSONObject("screenshotPolicy") ?: return RemoteScreenshotPolicy()
+                val enforceWeb = policyObj.optBoolean("enforceOnWeb", true)
+                val enforceApk = policyObj.optBoolean("enforceOnApk", true)
+                val arr = policyObj.optJSONArray("allowRoles")
+                val parsedRoles = mutableSetOf<String>()
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        val r = arr.optString(i).trim().uppercase(Locale.US)
+                        // Safe ceiling: only privileged roles (SUPER_ADMIN / DIRECTOR) may be whitelisted for screenshots.
+                        if (r in PRIVILEGED_CAPABLE_ROLES) parsedRoles.add(r)
+                    }
+                }
+                if (parsedRoles.isEmpty()) parsedRoles.add("SUPER_ADMIN")
+                RemoteScreenshotPolicy(
+                    allowRoles = parsedRoles,
+                    enforceOnWeb = enforceWeb,
+                    enforceOnApk = enforceApk
+                )
+            }.getOrDefault(RemoteScreenshotPolicy())
+        }
+    }
 }

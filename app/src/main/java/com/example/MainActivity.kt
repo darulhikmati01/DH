@@ -203,7 +203,7 @@ class MainActivity : ComponentActivity() {
     private var displayManager: DisplayManager? = null
     private var recordingCallback: Consumer<Int>? = null
 
-    private var allowOwnerScreenshots = false
+    private var allowPrivilegedScreenshots = false
 
     private val displayListener = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(displayId: Int) = evaluateCaptureDisplays()
@@ -219,25 +219,25 @@ class MainActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
     }
 
-    fun updateScreenshotPolicy(allowForOwner: Boolean) {
-        if (allowOwnerScreenshots == allowForOwner) {
-            if (!allowForOwner) enforceSecureWindowFlags()
+    fun updateScreenshotPolicy(allowForPrivilegedRole: Boolean) {
+        if (allowPrivilegedScreenshots == allowForPrivilegedRole) {
+            if (!allowForPrivilegedRole) enforceSecureWindowFlags()
             return
         }
-        allowOwnerScreenshots = allowForOwner
-        if (allowForOwner) {
-            // Owner (@Darul Hikam 01) ONLY is allowed to capture screenshots on their own device.
+        allowPrivilegedScreenshots = allowForPrivilegedRole
+        if (allowForPrivilegedRole) {
+            // ONLY SUPER_ADMIN (Owner) and DIRECTOR are allowed screenshots when permitted by screenshotPolicy.
             window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
             isScreenCaptureActive.value = false
         } else {
-            // Strictly block screenshots & recording for all other roles and pre-login screens.
+            // Strictly block screenshots & recording for ADMIN, teachers, students, guests, and pre-login screens.
             enforceSecureWindowFlags()
             evaluateCaptureDisplays()
         }
     }
 
     private fun evaluateCaptureDisplays() {
-        if (allowOwnerScreenshots) {
+        if (allowPrivilegedScreenshots) {
             isScreenCaptureActive.value = false
             return
         }
@@ -272,14 +272,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        if (!allowOwnerScreenshots) {
+        if (!allowPrivilegedScreenshots) {
             enforceSecureWindowFlags()
         }
         displayManager?.registerDisplayListener(displayListener, null)
         evaluateCaptureDisplays()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
             val cb = Consumer<Int> { state ->
-                if (allowOwnerScreenshots) {
+                if (allowPrivilegedScreenshots) {
                     isScreenCaptureActive.value = false
                     return@Consumer
                 }
@@ -291,7 +291,7 @@ class MainActivity : ComponentActivity() {
             }
             recordingCallback = cb
             val initialState = windowManager.addScreenRecordingCallback(mainExecutor, cb)
-            val activeNow = !allowOwnerScreenshots && initialState == WindowManager.SCREEN_RECORDING_STATE_VISIBLE
+            val activeNow = !allowPrivilegedScreenshots && initialState == WindowManager.SCREEN_RECORDING_STATE_VISIBLE
             isScreenCaptureActive.value = activeNow
             if (activeNow) {
                 IslamicSoundManager.getInstance(applicationContext).stopSpeaking()
@@ -301,7 +301,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (allowOwnerScreenshots) {
+        if (allowPrivilegedScreenshots) {
             window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
             isScreenCaptureActive.value = false
         } else {
@@ -363,7 +363,7 @@ fun DarulHikamApp(isScreenRecording: Boolean = false) {
 
     LaunchedEffect(currentUser?.uid) {
         if (currentUser == null) {
-            hostActivity?.updateScreenshotPolicy(allowForOwner = false)
+            hostActivity?.updateScreenshotPolicy(allowForPrivilegedRole = false)
         }
     }
 
@@ -490,29 +490,53 @@ private fun DarulHikamAuthenticatedApp(currentUserId: String) {
     val syncStatusBanner by viewModel.syncStatusBanner.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    // Strictly allow screenshots ONLY when signed in and portal-verified as the single Owner account.
+    val screenshotPolicy by viewModel.remoteScreenshotPolicy.collectAsStateWithLifecycle()
+    val revokedRegistry by viewModel.revokedRegistryState.collectAsStateWithLifecycle()
+    val policyActiveUser = activeUser
+    val isCurrentUserRevoked = policyActiveUser != null &&
+        !policyActiveUser.isSingleOwnerAccount() &&
+        revokedRegistry.isUserRevoked(
+            schoolIdNo = policyActiveUser.schoolIdNo,
+            email = policyActiveUser.email,
+            connectedGoogleEmail = policyActiveUser.connectedGoogleEmail,
+            userId = policyActiveUser.id.toString()
+        )
+    // Role-based screenshot policy: ONLY SUPER_ADMIN (Owner) and DIRECTOR may capture screenshots
+    // when permitted by remote screenshotPolicy. Re-evaluated on login, role change, policy sync, revocation, and resume.
     val mainActivity = activity as? MainActivity
-    val ownerScreenshotAllowed = portalCredentialsVerified && (activeUser?.isSingleOwnerAccount() == true)
-    LaunchedEffect(ownerScreenshotAllowed, mainActivity) {
-        mainActivity?.updateScreenshotPolicy(allowForOwner = ownerScreenshotAllowed)
+    val privilegedScreenshotAllowed = portalCredentialsVerified &&
+        !isCurrentUserRevoked &&
+        policyActiveUser != null &&
+        screenshotPolicy.isAllowedForRole(
+            role = policyActiveUser.role,
+            isSingleOwner = policyActiveUser.isSingleOwnerAccount()
+        )
+    LaunchedEffect(privilegedScreenshotAllowed, mainActivity) {
+        mainActivity?.updateScreenshotPolicy(allowForPrivilegedRole = privilegedScreenshotAllowed)
     }
 
     // Lock the session whenever the user leaves or backgrounds the app (ignore screen rotation).
     DisposableEffect(lifecycleOwner, viewModel, activity, mainActivity) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP && activity?.isChangingConfigurations != true) {
-                mainActivity?.updateScreenshotPolicy(allowForOwner = false)
+            if (event == Lifecycle.Event.ON_STOP &&
+                activity?.isChangingConfigurations != true &&
+                !com.example.ui.components.MediaLaunchGuard.isExternalPickerActive()
+            ) {
+                mainActivity?.updateScreenshotPolicy(allowForPrivilegedRole = false)
                 showTopMenu = false
                 showExitConfirm = false
                 showSignOutConfirm = false
                 didRestoreRoute = false
                 navController.popBackStack(AppRoutes.HOME, inclusive = false)
                 viewModel.lockSessionOnAppLeave()
+            } else if (event == Lifecycle.Event.ON_RESUME) {
+                com.example.ui.components.MediaLaunchGuard.endExternalPicker()
+                mainActivity?.updateScreenshotPolicy(allowForPrivilegedRole = privilegedScreenshotAllowed)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
-            mainActivity?.updateScreenshotPolicy(allowForOwner = false)
+            mainActivity?.updateScreenshotPolicy(allowForPrivilegedRole = false)
             lifecycleOwner.lifecycle.removeObserver(observer)
         }
     }

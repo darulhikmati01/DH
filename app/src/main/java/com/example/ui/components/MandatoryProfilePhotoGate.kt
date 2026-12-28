@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -138,12 +139,14 @@ fun MandatoryProfilePhotoGate(
     val scope = rememberCoroutineScope()
 
     var sourceBitmap by remember { mutableStateOf<Bitmap?>(null) }
-    var zoom by remember { mutableFloatStateOf(1f) }
-    var panX by remember { mutableFloatStateOf(0f) }
-    var panY by remember { mutableFloatStateOf(0f) }
-    var previewDataUrl by remember(existingAvatarUrl) { mutableStateOf(existingAvatarUrl) }
-    var validationError by remember { mutableStateOf<String?>(null) }
+    var zoom by rememberSaveable { mutableFloatStateOf(1f) }
+    var panX by rememberSaveable { mutableFloatStateOf(0f) }
+    var panY by rememberSaveable { mutableFloatStateOf(0f) }
+    var previewDataUrl by rememberSaveable(existingAvatarUrl) { mutableStateOf(existingAvatarUrl) }
+    var validationError by rememberSaveable { mutableStateOf<String?>(null) }
     var isSaving by remember { mutableStateOf(false) }
+    var showSourceChooser by rememberSaveable { mutableStateOf(false) }
+    var showInAppCamera by rememberSaveable { mutableStateOf(false) }
 
     val previewBitmap by produceState<Bitmap?>(initialValue = null, sourceBitmap, zoom, panX, panY) {
         val src = sourceBitmap
@@ -168,41 +171,10 @@ fun MandatoryProfilePhotoGate(
         }
     }
 
-    val cameraLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.TakePicturePreview()
-    ) { bmp ->
-        if (bmp != null) {
-            sourceBitmap = bmp
-            zoom = 1f
-            panX = 0f
-            panY = 0f
-            validationError = null
-        } else {
-            validationError = when (language) {
-                AppLanguage.HAUSA -> "Ba a ɗauki hoto ba. Sake gwadawa ko ka zaɓa daga gallery."
-                AppLanguage.ARABIC -> "لم يتم التقاط صورة. حاول مرة أخرى أو اختر من المعرض."
-                AppLanguage.ENGLISH -> "No photo was captured. Please try again or pick from gallery."
-            }
-        }
-    }
-
-    val cameraPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) {
-            cameraLauncher.launch(null)
-        } else {
-            validationError = when (language) {
-                AppLanguage.HAUSA -> "An hana izinin kyamara. Zaka iya zaɓar hoto daga gallery."
-                AppLanguage.ARABIC -> "تم رفض إذن الكاميرا. يمكنك اختيار صورة من المعرض."
-                AppLanguage.ENGLISH -> "Camera permission denied. Please choose an image from your gallery."
-            }
-        }
-    }
-
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
+        MediaLaunchGuard.endExternalPicker()
         if (uri != null) {
             scope.launch {
                 val bmp = withContext(Dispatchers.IO) { decodePickedBitmap(context, uri) }
@@ -221,6 +193,36 @@ fun MandatoryProfilePhotoGate(
                 }
             }
         }
+    }
+
+    if (showSourceChooser) {
+        PhotoSourceChooserDialog(
+            language = language,
+            onChoosePhotos = {
+                MediaLaunchGuard.beginExternalPicker()
+                photoPickerLauncher.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                )
+            },
+            onOpenInAppCamera = { showInAppCamera = true },
+            onDismiss = { showSourceChooser = false }
+        )
+    }
+
+    if (showInAppCamera) {
+        InAppCameraModal(
+            language = language,
+            preferFrontCamera = true,
+            onCaptured = { bmp ->
+                showInAppCamera = false
+                sourceBitmap = bmp
+                zoom = 1f
+                panX = 0f
+                panY = 0f
+                validationError = null
+            },
+            onDismiss = { showInAppCamera = false }
+        )
     }
 
     val titleText = when (language) {
@@ -356,17 +358,7 @@ fun MandatoryProfilePhotoGate(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         OutlinedButton(
-                            onClick = {
-                                val granted = ContextCompat.checkSelfPermission(
-                                    context,
-                                    Manifest.permission.CAMERA
-                                ) == PackageManager.PERMISSION_GRANTED
-                                if (granted) {
-                                    cameraLauncher.launch(null)
-                                } else {
-                                    cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
-                                }
-                            },
+                            onClick = { showInAppCamera = true },
                             border = BorderStroke(1.dp, EmeraldDeep),
                             modifier = Modifier
                                 .weight(1f)
@@ -379,17 +371,13 @@ fun MandatoryProfilePhotoGate(
                                 text = when (language) {
                                     AppLanguage.HAUSA -> "Kyamara"
                                     AppLanguage.ARABIC -> "الكاميرا"
-                                    AppLanguage.ENGLISH -> "Camera"
+                                    AppLanguage.ENGLISH -> "In-App Camera"
                                 },
                                 color = EmeraldDeep
                             )
                         }
                         OutlinedButton(
-                            onClick = {
-                                photoPickerLauncher.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                )
-                            },
+                            onClick = { showSourceChooser = true },
                             border = BorderStroke(1.dp, GoldDark),
                             modifier = Modifier
                                 .weight(1f)
@@ -402,7 +390,7 @@ fun MandatoryProfilePhotoGate(
                                 text = when (language) {
                                     AppLanguage.HAUSA -> "Zaɓi Hoto"
                                     AppLanguage.ARABIC -> "اختيار صورة"
-                                    AppLanguage.ENGLISH -> "Upload"
+                                    AppLanguage.ENGLISH -> "Choose Photos"
                                 },
                                 color = InkPrimary
                             )
@@ -592,30 +580,14 @@ fun InlineMandatoryPhotoPicker(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var localErr by remember { mutableStateOf<String?>(null) }
+    var localErr by rememberSaveable { mutableStateOf<String?>(null) }
+    var showInAppCamera by rememberSaveable { mutableStateOf(false) }
+    var showChooser by rememberSaveable { mutableStateOf(false) }
 
-    val cameraLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.TakePicturePreview()
-    ) { bmp ->
-        if (bmp != null) {
-            scope.launch {
-                val url = withContext(Dispatchers.Default) {
-                    AvatarBitmapEncoder.cropZoomAndEncodeJpegDataUrl(bmp, targetSize = 256)
-                }
-                localErr = null
-                onAvatarEncoded(url)
-            }
-        }
-    }
-    val permissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) cameraLauncher.launch(null)
-        else localErr = "Camera permission denied. Use Upload instead."
-    }
     val pickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
+        MediaLaunchGuard.endExternalPicker()
         if (uri != null) {
             scope.launch {
                 val bmp = withContext(Dispatchers.IO) { decodePickedBitmap(context, uri) }
@@ -630,6 +602,36 @@ fun InlineMandatoryPhotoPicker(
                 }
             }
         }
+    }
+
+    if (showChooser) {
+        PhotoSourceChooserDialog(
+            language = language,
+            onChoosePhotos = {
+                MediaLaunchGuard.beginExternalPicker()
+                pickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            },
+            onOpenInAppCamera = { showInAppCamera = true },
+            onDismiss = { showChooser = false }
+        )
+    }
+
+    if (showInAppCamera) {
+        InAppCameraModal(
+            language = language,
+            preferFrontCamera = true,
+            onCaptured = { bmp ->
+                showInAppCamera = false
+                scope.launch {
+                    val url = withContext(Dispatchers.Default) {
+                        AvatarBitmapEncoder.cropZoomAndEncodeJpegDataUrl(bmp, targetSize = 256)
+                    }
+                    localErr = null
+                    onAvatarEncoded(url)
+                }
+            },
+            onDismiss = { showInAppCamera = false }
+        )
     }
 
     val shownError = errorText?.takeIf { it.isNotBlank() } ?: localErr
@@ -679,12 +681,7 @@ fun InlineMandatoryPhotoPicker(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 OutlinedButton(
-                    onClick = {
-                        val ok = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
-                            PackageManager.PERMISSION_GRANTED
-                        if (ok) cameraLauncher.launch(null)
-                        else permissionLauncher.launch(Manifest.permission.CAMERA)
-                    },
+                    onClick = { showInAppCamera = true },
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("inline_photo_camera_btn")
                 ) {
                     Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -692,14 +689,12 @@ fun InlineMandatoryPhotoPicker(
                     Text("Camera")
                 }
                 OutlinedButton(
-                    onClick = {
-                        pickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                    },
+                    onClick = { showChooser = true },
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("inline_photo_upload_btn")
                 ) {
                     Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("Upload")
+                    Text("Photos")
                 }
             }
             if (!shownError.isNullOrBlank()) {

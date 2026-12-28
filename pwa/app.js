@@ -44,6 +44,9 @@ import {
   publishRevokedRegistryDoc,
   saveWorkspaceForwardsNote,
   WEB_BLOCKED_STUDENT_CREATE_ROLES,
+  DEFAULT_SCREENSHOT_POLICY,
+  parseScreenshotPolicy,
+  isScreenshotAllowedForProfile,
   DELEGATED_PERMISSION_KEYS,
   ROLE_DEFAULT_PERMISSIONS,
   hasMatchingOneTimeVerification,
@@ -64,6 +67,10 @@ import {
   saveSchoolConfigInLiveState,
   saveStudentCloudAndSnapshot,
   deleteStudentCloudRecord,
+  isOwnerOrDirectorProfile,
+  saveCertificateDoc,
+  deleteCertificateDoc,
+  promoteOrTransferStudentCloud,
   signOutSession
 } from "./firebase-client.js";
 
@@ -171,12 +178,21 @@ const state = {
     featureFlags: null,
     dailyReminder: null,
     announcements: null,
-    quizItems: null
+    quizItems: null,
+    screenshotPolicy: { ...DEFAULT_SCREENSHOT_POLICY, allowRoles: [...DEFAULT_SCREENSHOT_POLICY.allowRoles] }
   },
   posts: [],
   submissions: [],
   payments: [],
   students: [],
+  certificates: [],
+  editingCertId: "",
+  activeStudentAction: null,
+  camStream: null,
+  camFacing: "user",
+  camCapturedDataUrl: "",
+  camCallback: null,
+  mediaPickerActive: false,
   workspaceSnapshot: null,
   directoryUsers: [],
   deviceRequests: [],
@@ -280,8 +296,18 @@ function applyPreLoginLanguage() {
 
   setText("photoGateTitle", d.photoGateTitle);
   setText("photoGateDesc", d.photoGateDesc);
-  setText("photoPickBtn", d.photoPickBtn);
+  setText("photoPickBtn", d.photoChoosePhotos);
+  setText("photoCamBtn", d.photoOpenCamera);
   setText("photoSaveBtn", d.photoSaveBtn);
+
+  setText("photoChooserTitle", d.photoChooserTitle);
+  setText("chooserPickPhotosBtn", d.photoChoosePhotos);
+  setText("chooserOpenCameraBtn", d.photoOpenCamera);
+  setText("inAppCamTitle", d.inAppCamTitle);
+  setText("camFlipBtn", d.camFlipBtn);
+  setText("camCaptureBtn", d.camCaptureBtn);
+  setText("camRetakeBtn", d.camRetakeBtn);
+  setText("camUsePhotoBtn", d.camUseBtn);
 
   setText("suspendedTitle", d.suspendedTitle);
   setText("suspendedDismissBtn", d.suspendedReturn);
@@ -290,9 +316,16 @@ function applyPreLoginLanguage() {
   setText("captureShieldResumeBtn", d.captureShieldResume);
 }
 
-// ---------- OWNER-ONLY ANTI-SCREENSHOT / ANTI-CAPTURE GUARD ----------
+// ---------- ROLE-BASED ANTI-SCREENSHOT / ANTI-CAPTURE DETERRENTS ----------
+// Note: Web browsers cannot physically block OS-level screenshots like Android FLAG_SECURE.
+// SUPER_ADMIN (Owner) and DIRECTOR (when permitted by screenshotPolicy) bypass deterrents cleanly.
+// All other roles (ADMIN, teachers, students, guests) receive best-effort blur, watermark & shortcut blocks.
 function isOwnerCaptureAllowed() {
-  return Boolean(state.profile && state.profile.isOwner === true);
+  if (!state.profile) return false;
+  return isScreenshotAllowedForProfile(
+    state.profile,
+    state.remoteConfig.screenshotPolicy || DEFAULT_SCREENSHOT_POLICY
+  );
 }
 
 function updateCaptureWatermark() {
@@ -303,7 +336,8 @@ function updateCaptureWatermark() {
     wm.replaceChildren();
     return;
   }
-  const stamp = `DH 01 • ${state.profile.schoolIdNo || ""} • ${state.profile.email || ""}`;
+  const ts = new Date().toISOString().slice(0, 16).replace("T", " ");
+  const stamp = `DH 01 • ${state.profile.schoolIdNo || ""} • ${state.profile.role || ""} • ${state.profile.email || ""} • ${ts}`;
   const items = [];
   for (let i = 0; i < 18; i++) items.push(make("span", "", stamp));
   wm.replaceChildren(...items);
@@ -322,6 +356,21 @@ function clearCaptureShield() {
   el("captureShieldOverlay")?.classList.add("hidden");
 }
 
+function updateCapturePolicyBadge() {
+  const badge = el("capturePolicyBadge");
+  if (!badge) return;
+  if (!state.profile) {
+    badge.classList.add("hidden");
+    return;
+  }
+  const allowed = isOwnerCaptureAllowed();
+  const d = t();
+  badge.textContent = allowed ? d.captureBadgeAllowed : d.captureBadgeBlocked;
+  badge.classList.toggle("allowed", allowed);
+  badge.classList.toggle("blocked", !allowed);
+  badge.classList.remove("hidden");
+}
+
 function applyCaptureProtection() {
   const allow = isOwnerCaptureAllowed();
   document.body.classList.toggle("dh-no-capture", !allow);
@@ -329,6 +378,7 @@ function applyCaptureProtection() {
     clearCaptureShield();
   }
   updateCaptureWatermark();
+  updateCapturePolicyBadge();
 }
 
 function bindCaptureProtectionEvents() {
@@ -376,11 +426,15 @@ function bindCaptureProtectionEvents() {
     }
   });
   document.addEventListener("visibilitychange", () => {
-    if (isOwnerCaptureAllowed()) return;
+    if (isOwnerCaptureAllowed() || state.mediaPickerActive) return;
     if (document.hidden && state.profile) triggerCaptureShield(false);
   });
+  window.addEventListener("blur", () => {
+    if (isOwnerCaptureAllowed() || state.mediaPickerActive) return;
+    if (state.profile && state.workspaceMounted) triggerCaptureShield(false);
+  });
   window.addEventListener("beforeprint", (e) => {
-    if (!isOwnerCaptureAllowed()) {
+    if (!isOwnerCaptureAllowed() && !document.body.classList.contains("dh-printing-cert")) {
       e?.preventDefault?.();
       triggerCaptureShield(false);
       showToast(t().printBlockedMsg);
@@ -409,16 +463,60 @@ function applyWorkspaceLanguage() {
   setText("releaseBannerDismissBtn", d.dismissBtn);
 
   setText("liveSyncPill", d.liveLabel);
-  setText("openBrowserBtn", d.openBrowserBtn);
-  setText("openAssistantBtn", d.openAssistantBtn);
+  const bBtn = el("openBrowserBtn");
+  if (bBtn) { bBtn.title = d.openBrowserBtn; bBtn.setAttribute("aria-label", d.openBrowserBtn); }
+  const aBtn = el("openAssistantBtn");
+  if (aBtn) { aBtn.title = d.openAssistantBtn; aBtn.setAttribute("aria-label", d.openAssistantBtn); }
+  const tBtn = el("toggleDrawerBtn");
+  if (tBtn) tBtn.setAttribute("aria-label", d.toggleDrawerAria);
+  const cBtn = el("closeDrawerBtn");
+  if (cBtn) cBtn.setAttribute("aria-label", d.closeDrawerLbl);
+  setPlaceholder("listPaneSearch", d.paneFilterPh);
+  setText("storyLiveLbl", d.storyLiveLbl);
+  setText("storyMushafLbl", d.storyMushafLbl);
+  setText("storyHifzLbl", d.storyHifzLbl);
+  setText("storyQuizLbl", d.storyQuizLbl);
+  setText("storyFeesLbl", d.storyFeesLbl);
+  setText("quickAssistantTopBtn", d.openAssistantBtn);
   setText("tabHomeLbl", d.tabHome);
   setText("tabCommunityLbl", d.tabCommunity);
   setText("tabMushafLbl", d.tabMushaf);
   setText("tabClassesLbl", d.tabClasses);
   setText("tabSchoolHubLbl", d.tabSchoolHub);
+  setText("tabCertificatesLbl", d.tabCertificates);
   setText("tabQuizLbl", d.tabQuiz);
   setText("tabFeesLbl", d.tabFees);
   setText("tabSettingsLbl", d.tabSettings);
+
+  // Create Certificate Studio labels (SUPER_ADMIN & DIRECTOR only)
+  setText("certHeading", d.certHeading);
+  setText("certOnlyNote", d.certOnlyNote);
+  setText("certRestrictedNotice", d.certOnlyNote);
+  setText("lblCertStudentName", d.certStudentNameLbl);
+  setText("lblCertStudentCode", d.certStudentCodeLbl);
+  setText("lblCertTitle", d.certTitleLbl);
+  setText("lblCertCourse", d.certCourseLbl);
+  setText("lblCertGrade", d.certGradeLbl);
+  setText("lblCertBranch", d.certBranchLbl);
+  setText("lblCertDate", d.certDateLbl);
+  setText("lblCertHijri", d.certHijriLbl);
+  setText("lblCertAchievement", d.certAchievementLbl);
+  setText("lblCertSignLeft", d.certSignLeftLbl);
+  setText("lblCertSignRight", d.certSignRightLbl);
+  setText("certSaveBtn", state.editingCertId ? d.certUpdateBtn : d.certSaveBtn);
+  setText("certCancelEditBtn", d.stCancelBtn);
+  setText("certPreviewTitle", d.certPreviewTitle);
+  setText("certPreviewPrintBtn", d.certPrintBtn);
+  setText("certListHeading", d.certListHeading);
+  setText("certPrevCourseLbl", d.certCourseLbl);
+  setText("certPrevGradeLbl", d.certGradeLbl);
+  setText("certPrevBranchLbl", d.certBranchLbl);
+  setText("certPrevDateLbl", d.certDateLbl);
+  setText("certPrevSignLeftRole", d.certSignLeftLbl);
+  setText("certPrevSignRightRole", d.certSignRightLbl);
+  setText("stActionConfirmBtn", d.stSaveActionBtn);
+  setText("stActionCancelBtn", d.stCancelBtn);
+  setPlaceholder("stActionReasonInput", d.stActionReasonPh);
 
   setText("dailyReminderTitle", d.dailyReminderTitle);
   setText("dailyReminderBody", d.dailyReminderBody);
@@ -685,6 +783,10 @@ function applyWorkspaceLanguage() {
   setText("rfFeesLbl", d.tabFees);
   setText("rfBrowserLbl", d.openBrowserBtn);
   setText("rfAssistantLbl", d.openAssistantBtn);
+  setText("spHeading", d.spHeading);
+  setText("spEnforceWebLbl", d.spEnforceWeb);
+  setText("spEnforceApkLbl", d.spEnforceApk);
+  setText("spAllowDirectorLbl", d.spAllowDirector);
   setText("lblRfReminder", d.lblReminder);
   setText("lblRfAnn", d.lblAnnouncement);
   setPlaceholder("rfReminderInput", d.remoteReminderPh);
@@ -779,6 +881,10 @@ function unmountWorkspace() {
   state.submissions = [];
   state.payments = [];
   state.students = [];
+  state.certificates = [];
+  state.editingCertId = "";
+  state.activeStudentAction = null;
+  stopInAppCameraStream();
   state.workspaceSnapshot = null;
   state.directoryUsers = [];
   state.deviceRequests = [];
@@ -787,6 +893,7 @@ function unmountWorkspace() {
   state.expandedPostActions.clear();
   state.revLimit = 15;
   state.workspaceMounted = false;
+  try { sessionStorage.removeItem("dh01_active_tab"); } catch (_) {}
   const root = el("appMountRoot");
   if (root) root.replaceChildren();
   applyCaptureProtection();
@@ -908,23 +1015,34 @@ async function mountAndEnterWorkspace(profile, registry) {
   if (registry) state.revokedRegistry = registry;
 
   const isOwner = Boolean(profile.isOwner);
-  const canCreateStudents = canCreateStudentsOnWeb(profile);
-  const isWebBlockedStudentRole = WEB_BLOCKED_STUDENT_CREATE_ROLES.has(profile.role);
-
+  const canCertAndManageStudents = isOwnerOrDirectorProfile(profile);
+  // Restore active tab cleanly across soft reloads/picker resume
+  try {
+    const savedTab = sessionStorage.getItem("dh01_active_tab");
+    if (savedTab && ["home", "community", "mushaf", "classes", "school", "certs", "quiz", "fees", "settings"].includes(savedTab)) {
+      if (savedTab !== "certs" || canCertAndManageStudents) state.activeTab = savedTab;
+    }
+  } catch (_) {}
+  // Owner Command Center stays scoped to SUPER_ADMIN (@Darul Hikam 01) for global revocation/registry control.
   el("ownerCommandCard")?.classList.toggle("hidden", !isOwner);
-  el("feeAddCard")?.classList.toggle("hidden", !(FINANCE_ROLES.has(profile.role) || canCollectFees(profile)));
-  el("teacherManageCard")?.classList.toggle("hidden", !canAddOrManageTeachers(profile));
-  el("studentPolicyNotice")?.classList.toggle("hidden", !isWebBlockedStudentRole);
-  el("shStudentPolicyNotice")?.classList.toggle("hidden", !isWebBlockedStudentRole);
-  el("studentAddCard")?.classList.toggle("hidden", !canCreateStudents);
-  el("classAddCard")?.classList.toggle("hidden", !(isOwner || hasDelegatedPermission(profile, "MANAGE_CLASSES")));
-  el("hifzAddCard")?.classList.toggle("hidden", !(isOwner || hasDelegatedPermission(profile, "MANAGE_QURAN_LOGS")));
-  el("examAddCard")?.classList.toggle("hidden", !(isOwner || hasDelegatedPermission(profile, "MANAGE_EXAMS")));
-  el("annAddCard")?.classList.toggle("hidden", !(isOwner || hasDelegatedPermission(profile, "MANAGE_COMMS")));
-  el("docAddCard")?.classList.toggle("hidden", !(isOwner || hasDelegatedPermission(profile, "MANAGE_DOCUMENTS")));
-  el("schoolConfigForm")?.classList.toggle("hidden", !isOwner);
+  el("tabCertificates")?.classList.toggle("hidden", !canCertAndManageStudents);
+  el("certRestrictedNotice")?.classList.toggle("hidden", canCertAndManageStudents);
+  el("certStudioWrap")?.classList.toggle("hidden", !canCertAndManageStudents);
+  el("feeAddCard")?.classList.remove("hidden");
+  el("teacherManageCard")?.classList.remove("hidden");
+  el("studentPolicyNotice")?.classList.add("hidden");
+  el("shStudentPolicyNotice")?.classList.add("hidden");
+  el("studentAddCard")?.classList.remove("hidden");
+  el("classAddCard")?.classList.remove("hidden");
+  el("hifzAddCard")?.classList.remove("hidden");
+  el("examAddCard")?.classList.remove("hidden");
+  el("annAddCard")?.classList.remove("hidden");
+  el("docAddCard")?.classList.remove("hidden");
+  el("schoolConfigForm")?.classList.remove("hidden");
   el("emailVerifyBanner")?.classList.toggle("hidden", Boolean(profile.emailVerifiedOnce));
   setText("sessionName", profile.fullName);
+  const cDate = el("certDateInput");
+  if (cDate && !cDate.value) cDate.value = new Date().toISOString().slice(0, 10);
   updateAvatarViews();
   applyThemeAndScale();
   applyWorkspaceLanguage();
@@ -1113,6 +1231,13 @@ function startLiveSubscriptions() {
       renderKpis();
       renderStudentsDirectory();
     },
+    onCertificates(list) {
+      state.certificates = Array.isArray(list) ? list : [];
+      if (state.workspaceMounted) {
+        renderCertificatesList();
+        if (state.activeTab === "certs") renderListPane();
+      }
+    },
     onWorkspaceSnapshot(snap) {
       state.workspaceSnapshot = snap;
       if (state.profile && snap?.emailVerifiedOnce === true &&
@@ -1195,14 +1320,178 @@ function applyRemoteConfig() {
     : "";
   el("remotePinnedCard")?.classList.toggle("hidden", !annText);
   setText("remotePinnedBody", annText);
+
+  const sp = parseScreenshotPolicy(state.remoteConfig.screenshotPolicy);
+  state.remoteConfig.screenshotPolicy = sp;
+  const spWeb = el("spEnforceWeb");
+  const spApk = el("spEnforceApk");
+  const spDir = el("spAllowDirector");
+  if (spWeb) spWeb.checked = sp.enforceOnWeb !== false;
+  if (spApk) spApk.checked = sp.enforceOnApk !== false;
+  if (spDir) spDir.checked = sp.allowRoles.includes("DIRECTOR");
+  applyCaptureProtection();
+  if (state.profile) renderProfileDetails();
+}
+
+function setDrawerOpen(open) {
+  const pane = el("wsListPane");
+  const bd = el("listDrawerBackdrop");
+  if (!pane || !bd) return;
+  pane.classList.toggle("drawer-open", Boolean(open));
+  bd.classList.toggle("hidden", !open);
+}
+
+function paneTitleForTab(tab) {
+  const d = t();
+  switch (tab) {
+    case "community": return d.paneTitleCommunity;
+    case "mushaf": return d.paneTitleMushaf;
+    case "classes": return d.paneTitleClasses;
+    case "school": return d.paneTitleSchool;
+    case "certs": return d.paneTitleCerts;
+    case "quiz": return d.paneTitleQuiz;
+    case "fees": return d.paneTitleFees;
+    case "settings": return d.paneTitleSettings;
+    default: return d.paneTitleHome;
+  }
+}
+
+function makePaneItem(glyph, title, subtitle, active, onClick) {
+  const b = make("button", `pane-item${active ? " active" : ""}`);
+  b.type = "button";
+  const av = make("span", "pane-item-avatar", glyph);
+  const copy = make("div", "pane-item-copy");
+  copy.append(make("strong", "", title), make("small", "", subtitle || ""));
+  b.append(av, copy);
+  b.addEventListener("click", () => {
+    onClick();
+    if (window.innerWidth <= 1180) setDrawerOpen(false);
+  });
+  return b;
+}
+
+function renderListPane(filterOverride) {
+  const host = el("listPaneBody");
+  if (!host || !state.workspaceMounted) return;
+  const d = t();
+  const titleText = paneTitleForTab(state.activeTab);
+  setText("listPaneTitle", titleText);
+  setText("mainSectionTitle", titleText);
+  const q = String(filterOverride !== undefined ? filterOverride : (el("listPaneSearch")?.value || "")).trim().toLowerCase();
+  const items = [];
+  const pushIfMatch = (glyph, title, subtitle, active, onClick) => {
+    if (!q || `${title} ${subtitle}`.toLowerCase().includes(q)) {
+      items.push(makePaneItem(glyph, title, subtitle, active, onClick));
+    }
+  };
+
+  if (state.activeTab === "mushaf" && mushafMod) {
+    mushafMod.SURAH_INDEX.slice(0, 114).forEach(([num, ar, tr, , , ayahs]) => {
+      const label = state.lang === "ar" ? `${num}. ${ar}` : `${num}. ${tr} — ${ar}`;
+      pushIfMatch(String(num), label, `${ayahs} ${d.ayahsWord}`, num === state.mushafSurah, () => {
+        state.mushafSurah = num;
+        const sel = el("surahSelect");
+        if (sel) sel.value = String(num);
+        loadAndRenderMushaf();
+        renderListPane();
+      });
+    });
+  } else if (state.activeTab === "classes") {
+    [
+      ["subs", "▤", d.clsSubmissions, `${state.submissions.length}`],
+      ["teachers", "✦", d.clsTeachers, `${(state.workspaceSnapshot?.teachers || []).length}`],
+      ["schedule", "◷", d.clsTimetable, `${(state.workspaceSnapshot?.classes || []).length}`],
+      ["logs", "﷽", d.clsQuranLogs, `${(state.workspaceSnapshot?.hifzRecords || []).length}`],
+      ["exams", "✓", d.clsExams, `${(state.workspaceSnapshot?.exams || []).length}`]
+    ].forEach(([key, g, lbl, sub]) => {
+      pushIfMatch(g, lbl, sub, state.activeClsTab === key, () => {
+        switchClsTab(key);
+        renderListPane();
+      });
+    });
+  } else if (state.activeTab === "school") {
+    [
+      ["students", "◉", d.shStudents, `${getMergedStudents().length}`],
+      ["notices", "◈", d.shAnnouncements, `${(state.workspaceSnapshot?.announcements || []).length}`],
+      ["docs", "▤", d.shDocs, `${(state.workspaceSnapshot?.schoolDocuments || []).length}`],
+      ["inbox", "✉", d.shInbox, `${(state.workspaceSnapshot?.messages || []).length}`],
+      ["config", "⚙", d.shConfig, "DH 01"]
+    ].forEach(([key, g, lbl, sub]) => {
+      pushIfMatch(g, lbl, sub, state.activeShTab === key, () => {
+        switchShTab(key);
+        renderListPane();
+      });
+    });
+  } else if (state.activeTab === "settings" && state.profile?.isOwner) {
+    [
+      ["overview", "⌂", d.owTabOverview, ""],
+      ["users", "◉", d.owTabUsers, `${state.directoryUsers.length}`],
+      ["revoked", "⊘", d.owTabRevoked, `${countRevokedEntries(state.revokedRegistry)}`],
+      ["devices", "⊞", d.owTabDevices, `${state.deviceRequests.filter((r) => r.status === "PENDING").length}`],
+      ["config", "⚙", d.owTabConfig, "Live"],
+      ["releases", "↑", d.owTabReleases, "APK"]
+    ].forEach(([key, g, lbl, sub]) => {
+      pushIfMatch(g, lbl, sub, state.activeOwTab === key, () => {
+        switchOwTab(key);
+        el("ownerCommandCard")?.scrollIntoView({ behavior: "smooth", block: "start" });
+        renderListPane();
+      });
+    });
+  } else if (state.activeTab === "fees") {
+    state.payments.slice(0, 25).forEach((pay) => {
+      pushIfMatch("₦", `${pay.studentName || pay.studentCode}`, `₦${Number(pay.amountNgn || 0).toLocaleString()} • ${trFeeType(pay.feeType)}`, false, () => {
+        printReceiptWindow(pay);
+      });
+    });
+  } else if (state.activeTab === "community") {
+    state.posts.filter((p) => !state.hiddenPostIds.has(p.id)).slice(0, 20).forEach((p) => {
+      pushIfMatch(initialsOf(p.authorName), p.title || p.authorName, `${p.authorName || ""} • ${trPostType(p.postType)}`, false, () => {
+        openCommentsModal(p);
+      });
+    });
+  } else if (state.activeTab === "certs" && isOwnerOrDirectorProfile(state.profile)) {
+    state.certificates.slice(0, 30).forEach((c) => {
+      pushIfMatch("❖", c.studentName || c.certificateNumber, `${c.title || ""} • ${c.grade || ""}`, c.id === state.editingCertId, () => {
+        loadCertificateIntoForm(c);
+      });
+    });
+  } else {
+    const navList = [
+      ["home", "⌂", d.tabHome, d.homeUpdates],
+      ["community", "◈", d.tabCommunity, `${state.posts.length}`],
+      ["mushaf", "﷽", d.tabMushaf, "114"],
+      ["classes", "▤", d.tabClasses, `${state.submissions.length}`],
+      ["school", "▦", d.tabSchoolHub, `${getMergedStudents().length}`]
+    ];
+    if (isOwnerOrDirectorProfile(state.profile)) {
+      navList.push(["certs", "❖", d.tabCertificates, `${state.certificates.length}`]);
+    }
+    navList.push(
+      ["quiz", "✦", d.tabQuiz, `${d.quizBest}: ${state.quizBest}`],
+      ["fees", "₦", d.tabFees, `${state.payments.length}`],
+      ["settings", "⚙", d.tabSettings, trRole(state.profile?.role || "MEMBER")]
+    );
+    navList.forEach(([tabKey, g, lbl, sub]) => {
+      pushIfMatch(g, lbl, sub, state.activeTab === tabKey, () => switchTab(tabKey));
+    });
+  }
+
+  host.replaceChildren(...(items.length ? items : [make("p", "muted", d.noResultsFound)]));
 }
 
 function switchTab(tab) {
+  if (tab === "certs" && !isOwnerOrDirectorProfile(state.profile)) {
+    showToast(t().certOnlyNote);
+    return;
+  }
   state.activeTab = tab;
+  try { sessionStorage.setItem("dh01_active_tab", tab); } catch (_) {}
   document.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
   document.querySelectorAll(".tab-panel").forEach((p) => p.classList.toggle("hidden", p.id !== `panel-${tab}`));
   if (tab === "mushaf" && !state.mushafAyahs.length) loadAndRenderMushaf();
   if (tab === "quiz") renderQuiz();
+  if (tab === "certs") { updateCertificateLivePreview(); renderCertificatesList(); }
+  renderListPane();
 }
 
 function switchClsTab(tab) {
@@ -1241,6 +1530,10 @@ function renderAllWorkspace() {
   renderQuranLogs();
   renderAttendanceAndExams();
   renderStudentsDirectory();
+  if (isOwnerOrDirectorProfile(state.profile)) {
+    updateCertificateLivePreview();
+    renderCertificatesList();
+  }
   renderAnnouncementsAndEvents();
   renderLibraryDocs();
   renderInboxMessages();
@@ -1255,6 +1548,7 @@ function renderAllWorkspace() {
     renderOwnerRevokedList();
     renderOwnerDeviceRequests();
   }
+  renderListPane();
 }
 
 function getMergedStudents() {
@@ -1911,22 +2205,269 @@ function renderStudentsDirectory(filterOverride) {
         meta,
         make("small", "muted", [s.className, s.branchName, s.parentName, s.parentPhone, Number(s.arrearsBalanceNgn || 0) > 0 ? `₦${Number(s.arrearsBalanceNgn).toLocaleString()}` : ""].filter(Boolean).join(" • "))
       );
-      if (state.profile?.isOwner) {
+      if (isOwnerOrDirectorProfile(state.profile)) {
         const actions = make("div", "feed-actions");
-        const delBtn = make("button", "action-chip danger", d.deleteBtn);
+        const promoteBtn = make("button", "action-chip", d.stPromoteBtn);
+        promoteBtn.type = "button";
+        promoteBtn.addEventListener("click", () => openStudentActionModal(s, "PROMOTE"));
+        const transferBtn = make("button", "action-chip", d.stTransferBtn);
+        transferBtn.type = "button";
+        transferBtn.addEventListener("click", () => openStudentActionModal(s, "TRANSFER"));
+        const delBtn = make("button", "action-chip danger", d.stRemoveBtn);
         delBtn.type = "button";
         delBtn.addEventListener("click", async () => {
+          if (!window.confirm(d.stConfirmRemove)) return;
           try {
-            await deleteStudentCloudRecord(state.profile, s.studentCode || s.id);
+            await deleteStudentCloudRecord(state.profile, s.id || s.studentCode, s._ownerUid || s.userId || state.profile.uid);
             showToast(d.studentDeletedOk);
           } catch (_) { showToast(d.errGeneric); }
         });
-        actions.append(delBtn);
+        actions.append(promoteBtn, transferBtn, delBtn);
         row.append(actions);
       }
       return row;
     })
   );
+}
+
+// ---------- CREATE CERTIFICATE STUDIO & CROSS-CREATOR STUDENT ACTIONS (OWNER & DIRECTOR ONLY) ----------
+function readCertFormData() {
+  return {
+    certificateNumber: state.editingCertId || `DH-CERT-${String(Date.now()).slice(-6)}`,
+    studentName: el("certStudentNameInput")?.value.trim() || "",
+    studentCode: (el("certStudentCodeInput")?.value.trim() || "").toUpperCase(),
+    title: el("certTitleInput")?.value.trim() || "Certificate of Excellence",
+    courseName: el("certCourseInput")?.value.trim() || "Tahfiz & Islamic Studies",
+    grade: el("certGradeInput")?.value.trim() || "Mumtaz",
+    branchName: el("certBranchInput")?.value.trim() || "Main Branch",
+    completionDate: el("certDateInput")?.value || new Date().toISOString().slice(0, 10),
+    hijriDate: el("certHijriInput")?.value.trim() || "",
+    achievement: el("certAchievementInput")?.value.trim() || "For exemplary dedication, character, and mastery in Quranic and Islamic Studies.",
+    signedByLeft: el("certSignLeftInput")?.value.trim() || "Director",
+    signedByRight: el("certSignRightInput")?.value.trim() || OWNER_USERNAME
+  };
+}
+
+function updateCertificateLivePreview() {
+  if (!el("certLivePreview")) return;
+  const c = readCertFormData();
+  setText("certPrevNumber", c.certificateNumber);
+  setText("certPrevTitle", c.title || "Certificate of Excellence");
+  setText("certPrevStudent", c.studentName || "Student Name");
+  setText("certPrevCode", c.studentCode || "DH-ST-001");
+  setText("certPrevBody", c.achievement);
+  setText("certPrevCourse", c.courseName || "—");
+  setText("certPrevGrade", c.grade || "—");
+  setText("certPrevBranch", c.branchName || "—");
+  setText("certPrevDate", c.completionDate || "—");
+  setText("certPrevHijri", c.hijriDate || "");
+  setText("certPrevSignLeft", c.signedByLeft || "Director");
+  setText("certPrevSignRight", c.signedByRight || OWNER_USERNAME);
+}
+
+function loadCertificateIntoForm(cert) {
+  state.editingCertId = cert.id || "";
+  const setVal = (id, v) => { const node = el(id); if (node) node.value = v || ""; };
+  setVal("certStudentNameInput", cert.studentName);
+  setVal("certStudentCodeInput", cert.studentCode);
+  setVal("certTitleInput", cert.title);
+  setVal("certCourseInput", cert.courseName);
+  setVal("certGradeInput", cert.grade);
+  setVal("certBranchInput", cert.branchName);
+  setVal("certDateInput", cert.completionDate);
+  setVal("certHijriInput", cert.hijriDate);
+  setVal("certAchievementInput", cert.achievement);
+  setVal("certSignLeftInput", cert.signedByLeft);
+  setVal("certSignRightInput", cert.signedByRight);
+  setText("certSaveBtn", t().certUpdateBtn);
+  el("certCancelEditBtn")?.classList.remove("hidden");
+  updateCertificateLivePreview();
+  el("certStudioForm")?.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function resetCertificateForm() {
+  state.editingCertId = "";
+  const form = el("certStudioForm");
+  form?.reset();
+  const cDate = el("certDateInput");
+  if (cDate) cDate.value = new Date().toISOString().slice(0, 10);
+  setText("certSaveBtn", t().certSaveBtn);
+  el("certCancelEditBtn")?.classList.add("hidden");
+  updateCertificateLivePreview();
+}
+
+function printCertificateFrame() {
+  if (!isOwnerOrDirectorProfile(state.profile)) {
+    showToast(t().certOnlyNote);
+    return;
+  }
+  const source = el("certLivePreview");
+  if (!source) return;
+  let mount = el("certPrintMount");
+  if (!mount) {
+    mount = document.createElement("div");
+    mount.id = "certPrintMount";
+    mount.className = "hidden";
+    document.body.append(mount);
+  }
+  mount.replaceChildren(source.cloneNode(true));
+  document.body.classList.add("dh-printing-cert");
+  const cleanup = () => {
+    document.body.classList.remove("dh-printing-cert");
+    mount.replaceChildren();
+    window.removeEventListener("afterprint", cleanup);
+  };
+  window.addEventListener("afterprint", cleanup);
+  setTimeout(() => {
+    try { window.print(); } finally { setTimeout(cleanup, 800); }
+  }, 60);
+}
+
+function renderCertificatesList() {
+  const host = el("certificatesList");
+  if (!host) return;
+  const d = t();
+  if (!isOwnerOrDirectorProfile(state.profile)) {
+    host.replaceChildren(make("p", "muted", d.certOnlyNote));
+    return;
+  }
+  if (!state.certificates.length) {
+    host.replaceChildren(make("p", "muted", d.certEmpty));
+    return;
+  }
+  host.replaceChildren(
+    ...state.certificates.map((cert) => {
+      const card = make("div", "feed-item");
+      const meta = make("div", "feed-meta");
+      meta.append(
+        make("strong", "", `${cert.studentName || "—"} (${cert.studentCode || ""})`),
+        make("span", "feed-badge", cert.certificateNumber || cert.id || "DH-CERT")
+      );
+      card.append(
+        meta,
+        make("p", "", cert.title || "Certificate of Excellence"),
+        make("small", "muted", [cert.courseName, cert.grade, cert.branchName, cert.completionDate].filter(Boolean).join(" • "))
+      );
+      const acts = make("div", "feed-actions");
+      const editBtn = make("button", "action-chip", d.certEditBtn);
+      editBtn.type = "button";
+      editBtn.addEventListener("click", () => loadCertificateIntoForm(cert));
+      const printBtn = make("button", "action-chip", d.certPrintBtn);
+      printBtn.type = "button";
+      printBtn.addEventListener("click", () => {
+        loadCertificateIntoForm(cert);
+        printCertificateFrame();
+      });
+      const delBtn = make("button", "action-chip danger", d.deleteBtn);
+      delBtn.type = "button";
+      delBtn.addEventListener("click", async () => {
+        try {
+          await deleteCertificateDoc(state.profile, cert.id, cert.studentCode);
+          if (state.editingCertId === cert.id) resetCertificateForm();
+          showToast(d.certDeletedOk);
+        } catch (_) { showToast(d.errGeneric); }
+      });
+      acts.append(editBtn, printBtn, delBtn);
+      card.append(acts);
+      return card;
+    })
+  );
+}
+
+function openStudentActionModal(student, mode) {
+  if (!isOwnerOrDirectorProfile(state.profile)) return;
+  const d = t();
+  state.activeStudentAction = { student, mode };
+  setText("stActionTitle", mode === "TRANSFER" ? d.stTransferBtn : d.stPromoteBtn);
+  setText("stActionTarget", `${student.fullName || student.studentCode} (${student.studentCode || ""})`);
+  const valIn = el("stActionValueInput");
+  if (valIn) {
+    valIn.placeholder = mode === "TRANSFER" ? d.stTargetBranchPh : d.stTargetLevelPh;
+    valIn.value = mode === "TRANSFER" ? (student.branchName || "") : (student.learningLevelName || "");
+  }
+  const rIn = el("stActionReasonInput");
+  if (rIn) rIn.value = "";
+  el("studentActionModal")?.classList.remove("hidden");
+}
+
+function closeStudentActionModal() {
+  state.activeStudentAction = null;
+  el("studentActionModal")?.classList.add("hidden");
+}
+
+// ---------- IN-APP PHOTO SOURCE CHOOSER & LIVE CAMERA (getUserMedia, NO OS EXIT) ----------
+function applyPendingPhotoPreview(dataUrl) {
+  state.pendingPhotoDataUrl = dataUrl;
+  const pv = el("photoGatePreview");
+  const ph = el("photoGatePlaceholder");
+  if (pv) { pv.src = dataUrl; pv.classList.remove("hidden"); }
+  if (ph) ph.classList.add("hidden");
+  el("photoGateErr")?.classList.add("hidden");
+}
+
+function openPhotoSourceChooser(onPicked) {
+  state.camCallback = onPicked;
+  el("photoSourceModal")?.classList.remove("hidden");
+}
+
+function closePhotoSourceChooser() {
+  el("photoSourceModal")?.classList.add("hidden");
+}
+
+function stopInAppCameraStream() {
+  if (state.camStream) {
+    state.camStream.getTracks().forEach((tr) => { try { tr.stop(); } catch (_) {} });
+    state.camStream = null;
+  }
+  const vid = el("inAppCamVideo");
+  if (vid) vid.srcObject = null;
+}
+
+async function startInAppCameraStream() {
+  stopInAppCameraStream();
+  const errBox = el("inAppCamErr");
+  const vid = el("inAppCamVideo");
+  const pv = el("inAppCamPreview");
+  errBox?.classList.add("hidden");
+  pv?.classList.add("hidden");
+  vid?.classList.remove("hidden");
+  vid?.classList.toggle("cam-mirror", state.camFacing === "user");
+  el("camCaptureBtn")?.classList.remove("hidden");
+  el("camRetakeBtn")?.classList.add("hidden");
+  el("camUsePhotoBtn")?.classList.add("hidden");
+  state.camCapturedDataUrl = "";
+
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    if (errBox) { errBox.textContent = t().camErrUnsupported; errBox.classList.remove("hidden"); }
+    return;
+  }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: state.camFacing }, width: { ideal: 1280 }, height: { ideal: 960 } },
+      audio: false
+    });
+    state.camStream = stream;
+    if (vid) {
+      vid.srcObject = stream;
+      await vid.play().catch(() => {});
+    }
+  } catch (_) {
+    if (errBox) { errBox.textContent = t().camErrDenied; errBox.classList.remove("hidden"); }
+  }
+}
+
+function openInAppCamera(onCaptured) {
+  state.camCallback = onCaptured;
+  state.mediaPickerActive = true;
+  el("inAppCameraModal")?.classList.remove("hidden");
+  startInAppCameraStream();
+}
+
+function closeInAppCamera() {
+  stopInAppCameraStream();
+  state.mediaPickerActive = false;
+  state.camCapturedDataUrl = "";
+  el("inAppCameraModal")?.classList.add("hidden");
 }
 
 function renderAnnouncementsAndEvents() {
@@ -2586,18 +3127,85 @@ function bindPreLoginEvents() {
   });
   el("googleVerifyLoginBtn")?.addEventListener("click", () => handleLoginSubmit("google"));
 
-  // Photo Gate
+  // Photo Gate — In-App Camera + Gallery Chooser (NEVER launches external OS camera directly!)
+  el("photoPickBtn")?.addEventListener("click", () => {
+    state.mediaPickerActive = true;
+    const inp = el("photoGateInput");
+    if (inp) { inp.value = ""; inp.click(); }
+    setTimeout(() => { state.mediaPickerActive = false; }, 1200);
+  });
+  el("photoCamBtn")?.addEventListener("click", () => openInAppCamera(applyPendingPhotoPreview));
+
+  // Shared Photo Source Chooser & Live Camera Modal bindings
+  el("closePhotoChooserBtn")?.addEventListener("click", closePhotoSourceChooser);
+  el("chooserPickPhotosBtn")?.addEventListener("click", () => {
+    closePhotoSourceChooser();
+    state.mediaPickerActive = true;
+    const inp = el("photoGateInput");
+    if (inp) { inp.value = ""; inp.click(); }
+    setTimeout(() => { state.mediaPickerActive = false; }, 1200);
+  });
+  el("chooserOpenCameraBtn")?.addEventListener("click", () => {
+    closePhotoSourceChooser();
+    openInAppCamera(state.camCallback || applyPendingPhotoPreview);
+  });
+  el("camCloseBtn")?.addEventListener("click", closeInAppCamera);
+  el("camFlipBtn")?.addEventListener("click", () => {
+    state.camFacing = state.camFacing === "user" ? "environment" : "user";
+    startInAppCameraStream();
+  });
+  el("camCaptureBtn")?.addEventListener("click", () => {
+    const vid = el("inAppCamVideo");
+    const canvas = el("inAppCamCanvas");
+    const pv = el("inAppCamPreview");
+    if (!vid || !canvas || !vid.videoWidth) return;
+    const maxDim = 900;
+    const ratio = Math.min(1, maxDim / Math.max(vid.videoWidth, vid.videoHeight));
+    canvas.width = Math.round(vid.videoWidth * ratio);
+    canvas.height = Math.round(vid.videoHeight * ratio);
+    const ctx = canvas.getContext("2d");
+    if (state.camFacing === "user") {
+      ctx.translate(canvas.width, 0);
+      ctx.scale(-1, 1);
+    }
+    ctx.drawImage(vid, 0, 0, canvas.width, canvas.height);
+    const dataUrl = canvas.toDataURL("image/jpeg", 0.82);
+    state.camCapturedDataUrl = dataUrl;
+    if (pv) { pv.src = dataUrl; pv.classList.remove("hidden"); }
+    vid.classList.add("hidden");
+    el("camCaptureBtn")?.classList.add("hidden");
+    el("camRetakeBtn")?.classList.remove("hidden");
+    el("camUsePhotoBtn")?.classList.remove("hidden");
+  });
+  el("camRetakeBtn")?.addEventListener("click", () => {
+    state.camCapturedDataUrl = "";
+    el("inAppCamPreview")?.classList.add("hidden");
+    el("inAppCamVideo")?.classList.remove("hidden");
+    el("camCaptureBtn")?.classList.remove("hidden");
+    el("camRetakeBtn")?.classList.add("hidden");
+    el("camUsePhotoBtn")?.classList.add("hidden");
+  });
+  el("camUsePhotoBtn")?.addEventListener("click", () => {
+    if (!state.camCapturedDataUrl) return;
+    const cb = state.camCallback || applyPendingPhotoPreview;
+    const dataUrl = state.camCapturedDataUrl;
+    closeInAppCamera();
+    cb(dataUrl);
+  });
+
   el("photoGateInput")?.addEventListener("change", async (e) => {
+    state.mediaPickerActive = false;
     const file = e.target.files?.[0];
     if (!file) return;
     try {
       const dataUrl = await compressImageToDataUrl(file);
-      state.pendingPhotoDataUrl = dataUrl;
-      const pv = el("photoGatePreview");
-      const ph = el("photoGatePlaceholder");
-      if (pv) { pv.src = dataUrl; pv.classList.remove("hidden"); }
-      if (ph) ph.classList.add("hidden");
-      el("photoGateErr")?.classList.add("hidden");
+      if (state.camCallback && state.camCallback !== applyPendingPhotoPreview) {
+        const cb = state.camCallback;
+        state.camCallback = null;
+        cb(dataUrl);
+      } else {
+        applyPendingPhotoPreview(dataUrl);
+      }
     } catch (_) {
       showToast(t().photoRequiredErr);
     }
@@ -3045,16 +3653,57 @@ function bindWorkspaceEvents() {
 
   el("changePhotoBtn")?.addEventListener("click", () => {
     if (!state.profile) return;
-    state.pendingProfile = null;
-    state.pendingPhotoDataUrl = getSavedAvatar(state.profile.schoolIdNo);
-    const pv = el("photoGatePreview");
-    const ph = el("photoGatePlaceholder");
-    if (state.pendingPhotoDataUrl && pv && ph) {
-      pv.src = state.pendingPhotoDataUrl;
-      pv.classList.remove("hidden");
-      ph.classList.add("hidden");
+    openPhotoSourceChooser((dataUrl) => {
+      saveAvatar(state.profile.schoolIdNo, dataUrl);
+      updateAvatarViews();
+      showToast(t().saved);
+    });
+  });
+
+  // Create Certificate Studio bindings (SUPER_ADMIN & DIRECTOR only)
+  [
+    "certStudentNameInput", "certStudentCodeInput", "certTitleInput",
+    "certCourseInput", "certGradeInput", "certBranchInput",
+    "certDateInput", "certHijriInput", "certAchievementInput",
+    "certSignLeftInput", "certSignRightInput"
+  ].forEach((id) => {
+    el(id)?.addEventListener("input", updateCertificateLivePreview);
+  });
+  el("certCancelEditBtn")?.addEventListener("click", resetCertificateForm);
+  el("certPreviewPrintBtn")?.addEventListener("click", printCertificateFrame);
+  el("certStudioForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!isOwnerOrDirectorProfile(state.profile)) {
+      showToast(t().certOnlyNote);
+      return;
     }
-    showGateScreen("photo");
+    try {
+      const certData = readCertFormData();
+      await saveCertificateDoc(state.profile, certData, state.editingCertId);
+      resetCertificateForm();
+      showToast(t().certSavedOk);
+    } catch (_) {
+      showToast(t().errGeneric);
+    }
+  });
+
+  // Cross-creator Student Action Modal bindings (SUPER_ADMIN & DIRECTOR only)
+  el("closeStActionBtn")?.addEventListener("click", closeStudentActionModal);
+  el("stActionCancelBtn")?.addEventListener("click", closeStudentActionModal);
+  el("stActionForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!state.activeStudentAction || !isOwnerOrDirectorProfile(state.profile)) return;
+    const { student, mode } = state.activeStudentAction;
+    const targetVal = el("stActionValueInput")?.value.trim() || "";
+    const reason = el("stActionReasonInput")?.value.trim() || "";
+    if (!targetVal) return;
+    try {
+      await promoteOrTransferStudentCloud(state.profile, student, mode, targetVal, reason);
+      closeStudentActionModal();
+      showToast(mode === "TRANSFER" ? t().stTransferredOk : t().stPromotedOk);
+    } catch (_) {
+      showToast(t().errGeneric);
+    }
   });
   el("settingsLogoutBtn")?.addEventListener("click", async () => {
     unmountWorkspace();
@@ -3263,6 +3912,8 @@ function bindWorkspaceEvents() {
       const nextAnn = annVal
         ? [{ [state.lang]: annVal, text: annVal, at: Date.now() }]
         : (state.remoteConfig.announcements || []);
+      const allowRoles = ["SUPER_ADMIN"];
+      if (el("spAllowDirector")?.checked) allowRoles.push("DIRECTOR");
       const nextCfg = {
         featureFlags: {
           community: Boolean(el("rfCommunity")?.checked),
@@ -3272,6 +3923,11 @@ function bindWorkspaceEvents() {
           fees: Boolean(el("rfFees")?.checked),
           browser: Boolean(el("rfBrowser")?.checked),
           assistant: Boolean(el("rfAssistant")?.checked)
+        },
+        screenshotPolicy: {
+          allowRoles,
+          enforceOnWeb: el("spEnforceWeb")?.checked !== false,
+          enforceOnApk: el("spEnforceApk")?.checked !== false
         },
         dailyReminder: Object.keys(nextRem).length ? nextRem : null,
         announcements: nextAnn,
@@ -3312,6 +3968,17 @@ function bindWorkspaceEvents() {
   el("browserGoBtn")?.addEventListener("click", () => navigateBrowser(el("browserUrlInput")?.value));
   document.querySelectorAll("[data-bm]").forEach((chip) => chip.addEventListener("click", () => navigateBrowser(chip.dataset.bm)));
 
+  el("toggleDrawerBtn")?.addEventListener("click", () => {
+    const open = !el("wsListPane")?.classList.contains("drawer-open");
+    setDrawerOpen(open);
+  });
+  el("closeDrawerBtn")?.addEventListener("click", () => setDrawerOpen(false));
+  el("listDrawerBackdrop")?.addEventListener("click", () => setDrawerOpen(false));
+  el("listPaneSearch")?.addEventListener("input", (e) => renderListPane(e.target.value));
+  el("quickAssistantTopBtn")?.addEventListener("click", () => {
+    renderAssistantMessages();
+    el("assistantModal")?.classList.remove("hidden");
+  });
   el("openAssistantBtn")?.addEventListener("click", () => {
     renderAssistantMessages();
     el("assistantModal")?.classList.remove("hidden");

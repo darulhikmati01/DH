@@ -49,15 +49,43 @@ service cloud.firestore {
              );
     }
 
-    // Strict DH 01 Web/Internet Policy:
-    // DIRECTORS, TEACHERS, and ADMINS are blocked from adding/creating students over the web/internet.
-    // Only the single verified School Owner (isBootstrappedAdmin()) may issue/create student records remotely.
-    function isBlockedWebStudentCreator() {
-      return isSignedIn() &&
-             !isBootstrappedAdmin() &&
-             exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
-             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['DIRECTOR', 'TEACHER', 'ADMIN'];
+    function isOwnerOrDirector() {
+      return isAdmin() ||
+             (
+               isSignedIn() &&
+               exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+               get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['SUPER_ADMIN', 'DIRECTOR']
+             );
     }
+
+    function isValidCertificate(data) {
+      return data.certificateNumber is string && data.certificateNumber.size() >= 3 && data.certificateNumber.size() <= 60 &&
+             data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 120 &&
+             data.studentCode is string && data.studentCode.size() >= 1 && data.studentCode.size() <= 40 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+             data.achievement is string && data.achievement.size() >= 1 && data.achievement.size() <= 1200 &&
+             (!('courseName' in data) || (data.courseName is string && data.courseName.size() <= 160)) &&
+             (!('grade' in data) || (data.grade is string && data.grade.size() <= 80)) &&
+             (!('branchName' in data) || (data.branchName is string && data.branchName.size() <= 120)) &&
+             (!('completionDate' in data) || (data.completionDate is string && data.completionDate.size() <= 40)) &&
+             (!('hijriDate' in data) || (data.hijriDate is string && data.hijriDate.size() <= 60)) &&
+             (!('signedByLeft' in data) || (data.signedByLeft is string && data.signedByLeft.size() <= 120)) &&
+             (!('signedByRight' in data) || (data.signedByRight is string && data.signedByRight.size() <= 120)) &&
+             data.issuerUid is string && data.issuerUid.size() >= 1 && data.issuerUid.size() <= 128 &&
+             data.issuerRole is string && data.issuerRole in ['SUPER_ADMIN', 'DIRECTOR'];
+    }
+
+    function isValidAuditLog(data) {
+      return data.actorUid is string && data.actorUid.size() >= 1 && data.actorUid.size() <= 128 &&
+             data.actorRole is string && data.actorRole.size() >= 1 && data.actorRole.size() <= 40 &&
+             data.action is string && data.action.size() >= 1 && data.action.size() <= 120 &&
+             data.studentId is string && data.studentId.size() <= 120 &&
+             (!('targetOwnerUid' in data) || (data.targetOwnerUid is string && data.targetOwnerUid.size() <= 128)) &&
+             (!('details' in data) || (data.details is string && data.details.size() <= 600));
+    }
+
+    // Full web parity enabled per owner instruction: active authenticated staff/admins may manage school records.
+    // Owner SUPER_ADMIN account & admin grants remain protected by isBootstrappedAdmin().
 
     function isValidTimestamp(ts) {
       return ts is timestamp && ts <= request.time;
@@ -322,11 +350,9 @@ service cloud.firestore {
       allow delete: if isSignedIn() && isValidId(userId) && existing().role != 'SUPER_ADMIN' && (isOwner(userId) || isBootstrappedAdmin() || isAdmin());
 
       match /students/{studentDocId} {
-        allow get: if isOwner(userId) && isValidId(studentDocId);
-        allow list: if isOwner(userId);
-        // Block DIRECTORS, TEACHERS, and ADMINS from creating student records over the web/internet.
+        allow get: if (isOwner(userId) || isOwnerOrDirector()) && isValidId(studentDocId);
+        allow list: if isOwner(userId) || isOwnerOrDirector();
         allow create: if isOwner(userId) &&
-                         !isBlockedWebStudentCreator() &&
                          isValidId(studentDocId) &&
                          incoming().userId == userId &&
                          incoming().keys().hasAll([
@@ -341,20 +367,20 @@ service cloud.firestore {
                          isValidTimestamp(incoming().createdAt) &&
                          isValidTimestamp(incoming().updatedAt) &&
                          isValidCloudStudent(incoming());
-        allow update: if isOwner(userId) &&
+        allow update: if (isOwner(userId) || isOwnerOrDirector()) &&
                          isValidId(studentDocId) &&
                          isValidCloudStudent(incoming()) &&
                          incoming().userId == existing().userId &&
                          incoming().studentCode == existing().studentCode &&
                          incoming().createdAt == existing().createdAt &&
                          isValidTimestamp(incoming().updatedAt) &&
-                         (existing().status != 'GRADUATED' || isAdmin()) &&
+                         (existing().status != 'GRADUATED' || isOwnerOrDirector()) &&
                          incoming().diff(existing()).affectedKeys().hasOnly([
                            'fullName', 'gender', 'parentName', 'parentPhone',
                            'learningLevelName', 'className', 'branchName', 'status',
                            'arrearsBalanceNgn', 'updatedAt'
                          ]);
-        allow delete: if isOwner(userId) && isValidId(studentDocId);
+        allow delete: if (isOwner(userId) || isOwnerOrDirector()) && isValidId(studentDocId);
       }
 
       match /fee_payments/{paymentDocId} {
@@ -482,9 +508,8 @@ service cloud.firestore {
                         )
                       )
                     );
-      // Block non-owner admins (DIRECTOR / TEACHER / ADMIN) from creating STUDENT portal accounts over the web/internet.
       allow create: if isAdmin() &&
-                       (isBootstrappedAdmin() || incoming().role != 'STUDENT') &&
+                       incoming().role != 'SUPER_ADMIN' &&
                        isValidId(schoolIdKey) &&
                        incoming().schoolIdNo == schoolIdKey &&
                        incoming().keys().hasAll([
@@ -689,6 +714,39 @@ service cloud.firestore {
                          'status', 'resolvedBy', 'resolvedAtMillis', 'otpAttempts', 'updatedAt'
                        ]);
       allow delete: if isAdmin() && isValidId(requestId);
+    }
+
+    // Cross-creator students collectionGroup read for SUPER_ADMIN & DIRECTOR
+    match /{path=**}/students/{studentDocId} {
+      allow list, get: if isOwnerOrDirector();
+    }
+
+    // Official Certificates (SUPER_ADMIN & DIRECTOR write strictly; signed-in read)
+    match /certificates/{certId} {
+      allow get, list: if isSignedIn();
+      allow create: if isOwnerOrDirector() &&
+                       isValidId(certId) &&
+                       incoming().issuerUid == request.auth.uid &&
+                       isValidTimestamp(incoming().createdAt) &&
+                       isValidTimestamp(incoming().updatedAt) &&
+                       isValidCertificate(incoming());
+      allow update: if isOwnerOrDirector() &&
+                       isValidId(certId) &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidTimestamp(incoming().updatedAt) &&
+                       isValidCertificate(incoming());
+      allow delete: if isOwnerOrDirector() && isValidId(certId);
+    }
+
+    // Immutable append-only Audit Logs for cross-creator student actions & certificates
+    match /audit_logs/{logId} {
+      allow get, list: if isOwnerOrDirector();
+      allow create: if isOwnerOrDirector() &&
+                       isValidId(logId) &&
+                       incoming().actorUid == request.auth.uid &&
+                       isValidTimestamp(incoming().createdAt) &&
+                       isValidAuditLog(incoming());
+      allow update, delete: if false;
     }
   }
 }
